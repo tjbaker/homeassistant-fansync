@@ -49,6 +49,7 @@ Measure how a real fan responds to raw writes (interactive, needs the hardware a
 ```bash
 make probe                      # fan matrix, about ten minutes
 make probe ARGS='--lights'      # light matrix: power, brightness, color temperature
+make probe ARGS='--up-light'    # up light matrix (H09/H0A), fans with two lights
 make probe ARGS='--list'        # show the cases, no network
 make probe ARGS='--cases 1,5,L3 --out probe-report.md'
 ```
@@ -156,7 +157,7 @@ On the Kute60 it is **power changes** that go unreported, unless the same write 
 1. **Write only the registers that need to change** (`_needs_write`), judged against the device-reported baseline. Never bundle a register "to be safe".
 2. **Power off is always `{"H00": 0}` alone.** Adding a speed to it broke turn-off on the Spitfire in 0.9.0 (issue #249). `_with_current_speed` refuses to touch a power-off payload. A Kute60 never reports that write, so 0.10.0 showed a stopped fan as on; the answer was to keep the acknowledged value (see "Acknowledged power writes are kept"), not to send more.
 3. **A write that powers the fan on carries the current speed** (`_with_current_speed`), because a Kute60 does not report a power change otherwise. Direction and preset writes currently carry it too. The probe shows a Kute60 reports those on their own, so that is not required; it is harmless on a running fan, and removing it would be a strict reduction.
-4. **Do not generalize from one device.** A payload change must be verified on more than one model, or be a strict reduction in what is sent. Prefer sending less. `scripts/probe_device.py` (`make probe`) runs a fixed matrix of payloads against a fan from verified start states and prints a table of acknowledgements, pushes and what the fan physically did. `make probe ARGS='--lights'` does the same for the light registers, which have not been measured on any device with a light kit yet. Ask owners of other models to run it and paste the table before trusting a claim about "how the fans behave", and update the table above from its output rather than from logs.
+4. **Do not generalize from one device.** A payload change must be verified on more than one model, or be a strict reduction in what is sent. Prefer sending less. `scripts/probe_device.py` (`make probe`) runs a fixed matrix of payloads against a fan from verified start states and prints a table of acknowledgements, pushes and what the fan physically did. `make probe ARGS='--lights'` does the same for the light registers and `make probe ARGS='--up-light'` for the up light of a dual-light fan (`H09` power, `H0A` brightness, color shared through `H04`); neither has been measured on any device with a light kit yet. Ask owners of other models to run it and paste the table before trusting a claim about "how the fans behave", and update the table above from its output rather than from logs.
 5. **Never add a write that could start or stop a fan as a side effect** of improving state reporting. A stale display is a smaller failure than a fan that turns itself back on.
 6. **Do not add per-model tables for behavior.** The integration confirms on the value the device settles on instead of predicting it. Small verified tables exist only where the protocol offers no other signal (light color-temperature presets).
 

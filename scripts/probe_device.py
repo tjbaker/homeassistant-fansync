@@ -26,10 +26,12 @@ meanwhile: stop Home Assistant (`make docker-down`) and leave the app alone.
 
 The light has its own group of cases (L1 to L7), run only when asked for. They
 switch the light, sweep its brightness and color temperature, and leave the fan
-motor alone.
+motor alone. A fan with two lights has a third group (U1 to U5) for the up light,
+which has its own power and brightness registers and shares the color register.
 
     venv/bin/python scripts/probe_device.py            # fan matrix
     venv/bin/python scripts/probe_device.py --lights   # light matrix
+    venv/bin/python scripts/probe_device.py --up-light # up light matrix (dual-light fans)
     venv/bin/python scripts/probe_device.py --list     # show the cases, no network
     venv/bin/python scripts/probe_device.py --cases 1,5,L3 --out probe-report.md
 
@@ -58,7 +60,14 @@ LOGIN_URL = os.environ.get("FANSYNC_LOGIN_URL", "https://fanimation.apps.exosite
 WS_URL = os.environ.get("FANSYNC_WS_URL", "wss://fanimation.apps.exosite.io/api:1/phone")
 POWER, PRESET, SPEED, DIRECTION = "H00", "H01", "H02", "H06"
 LIGHT, BRIGHTNESS, COLOR = "H0B", "H0C", "H04"
-SHOWN = {"fan": (POWER, PRESET, SPEED, DIRECTION), "light": (LIGHT, BRIGHTNESS, COLOR)}
+UP_LIGHT, UP_BRIGHTNESS = "H09", "H0A"
+SHOWN = {
+    "fan": (POWER, PRESET, SPEED, DIRECTION),
+    "light": (LIGHT, BRIGHTNESS, COLOR),
+    "uplight": (UP_LIGHT, UP_BRIGHTNESS, COLOR),
+}
+# Per light group: its power register, its brightness register, and what to call it.
+LIGHTS = {"light": (LIGHT, BRIGHTNESS, "light"), "uplight": (UP_LIGHT, UP_BRIGHTNESS, "up light")}
 SWEEP = (19, 20, 34, 35, 49, 50, 64, 65, 79, 80, 99, 100)
 BRIGHTNESS_SWEEP = (1, 10, 25, 50, 75, 100)
 # Every preset a known fixture holds, plus 6500 as a value none is known to hold.
@@ -69,9 +78,9 @@ COLOR_SWEEP = (2700, 3000, 3500, 4000, 5000, 6500)
 class Case:
     """One row group of the matrix. `payloads` may reference BASE and FLIP placeholders."""
 
-    label: str  # "1".."10" for the fan, "L1".. for the light
+    label: str  # "1".."10" for the fan, "L1".. for the light, "U1".. for the up light
     title: str
-    start: str  # "running", "off", "light on" or "light off"
+    start: str  # "running", "off", "light on", "light off", "up light on" or "up light off"
     payloads: tuple[dict[str, int | str], ...]
     ask: str  # a key of QUESTIONS, or "none"
     repeat: int = 1
@@ -80,7 +89,7 @@ class Case:
 
     @property
     def group(self) -> str:
-        return "light" if self.label.startswith("L") else "fan"
+        return {"L": "light", "U": "uplight"}.get(self.label[0], "fan")
 
 
 CASES: tuple[Case, ...] = (
@@ -178,6 +187,50 @@ CASES: tuple[Case, ...] = (
         "color",
         reset_between=False,
         why="which color temperatures exist?",
+    ),
+    Case(
+        "U1",
+        "up light: bare off",
+        "up light on",
+        ({UP_LIGHT: 0},),
+        "uplight",
+        3,
+        why="applied? reported?",
+    ),
+    Case(
+        "U2",
+        "up light: bare on",
+        "up light off",
+        ({UP_LIGHT: 1},),
+        "uplight",
+        3,
+        why="applied? reported?",
+    ),
+    Case(
+        "U3",
+        "up light: brightness while off",
+        "up light off",
+        ({UP_BRIGHTNESS: 50},),
+        "uplight",
+        why="does a brightness write turn the up light on?",
+    ),
+    Case(
+        "U4",
+        "up light: brightness sweep",
+        "up light on",
+        tuple({UP_BRIGHTNESS: n} for n in BRIGHTNESS_SWEEP),
+        "brightness",
+        reset_between=False,
+        why="which values does the up light hold?",
+    ),
+    Case(
+        "U5",
+        "up light: color sweep",
+        "up light on",
+        tuple({COLOR: n} for n in COLOR_SWEEP),
+        "color",
+        reset_between=False,
+        why="does the shared color register reach the up light?",
     ),
 )
 
@@ -396,32 +449,34 @@ async def _ensure(
     return f"{tag}: you saw {doing}: {seen}; {report}; cloud {_brief(outcome.after)}", seen != "no"
 
 
-async def _ensure_light(session: Session, want: str, settle: float, ask: bool) -> tuple[str, bool]:
-    """Put the light in a known state, confirmed by the person watching it.
+async def _ensure_light(
+    session: Session, group: str, want: str, settle: float, ask: bool
+) -> tuple[str, bool]:
+    """Put one light in a known state, confirmed by the person watching it.
 
     "Unsure" is accepted, so a fan with light registers but no light kit can still be
     probed for what it acknowledges and reports.
     """
-    on = want == "light on"
+    power, brightness, name = LIGHTS[group]
+    on = want.endswith(" on")
     doing = "on" if on else "off"
-    write = {LIGHT: 1 if on else 0}
+    write = {power: 1 if on else 0}
     outcome = await session.set_and_listen(write, settle)
-    seen = await _ask(f"Start state for this test: is the light {doing}? (? if no light)", ask)
+    seen = await _ask(f"Start state for this test: is the {name} {doing}? (? if no light)", ask)
     if seen == "no":
+        said = f"{power}={_pushed(outcome, power)}" if outcome.pushes else "nothing"
         session.notes.append(
-            f"Wanted the light {doing}. After `{json.dumps(write)}` it reported "
-            f"{'H0B=' + str(_pushed(outcome, LIGHT)) if outcome.pushes else 'nothing'} "
-            f"(cloud: `{_brief(outcome.after, 'light')}`) but was NOT {doing}."
+            f"Wanted the {name} {doing}. After `{json.dumps(write)}` it reported {said} "
+            f"(cloud: `{_brief(outcome.after, group)}`) but was NOT {doing}."
         )
         # Retry with a brightness alongside, which makes some devices act and report.
-        write = {LIGHT: 1, BRIGHTNESS: 100} if on else {LIGHT: 0}
+        write = {power: 1, brightness: 100} if on else {power: 0}
         outcome = await session.set_and_listen(write, settle)
-        seen = await _ask(f"After `{json.dumps(write)}`: is the light {doing} now?", ask)
-        session.notes.append(f"After `{json.dumps(write)}` the light was {doing}: {seen}.")
-    said = _pushed(outcome, LIGHT)
-    report = "reported" if said == write[LIGHT] else "no matching report"
+        seen = await _ask(f"After `{json.dumps(write)}`: is the {name} {doing} now?", ask)
+        session.notes.append(f"After `{json.dumps(write)}` the {name} was {doing}: {seen}.")
+    report = "reported" if _pushed(outcome, power) == write[power] else "no matching report"
     tag = want if seen == "yes" else f"NOT {want}" if seen == "no" else f"{want} (UNVERIFIED)"
-    evidence = f"you saw it {doing}: {seen}; {report}; cloud {_brief(outcome.after, 'light')}"
+    evidence = f"you saw it {doing}: {seen}; {report}; cloud {_brief(outcome.after, group)}"
     return f"{tag}: {evidence}", seen != "no"
 
 
@@ -445,6 +500,7 @@ QUESTIONS = {
     "speed": "Did the fan audibly speed up?",
     "direction": "Did the fan change direction? (give it a few seconds)",
     "light": "Is the light on now?",
+    "uplight": "Is the up light on now?",
     "brightness": "Did the brightness visibly change?",
     "color": "Did the color of the light visibly change?",
 }
@@ -465,8 +521,10 @@ async def _run_case(
         for index, template in enumerate(case.payloads):
             step = f"{case.label}.{run}" + (chr(ord("a") + index) if many else "")
             if index == 0 or case.reset_between:
-                if case.group == "light":
-                    start, reached = await _ensure_light(session, case.start, args.settle, args.ask)
+                if case.group in LIGHTS:
+                    start, reached = await _ensure_light(
+                        session, case.group, case.start, args.settle, args.ask
+                    )
                 else:
                     start, reached = await _ensure(
                         session, case.start, args.speed, args.settle, args.ask
@@ -478,7 +536,7 @@ async def _run_case(
                 rows.append(Row(case, step, start, {}, Outcome(after=status), "skipped"))
                 continue
             payload = _resolve(template, args.speed, status, session.written)
-            quick = case.ask == "none" or case.group == "light"  # nothing has to spin up
+            quick = case.ask == "none" or case.group in LIGHTS  # nothing has to spin up
             listen = min(args.listen, 6.0) if quick else args.listen
             outcome = await session.set_and_listen(payload, listen)
             times = ", ".join(f"{t:.1f}s" for t, _ in outcome.pushes)
@@ -548,6 +606,7 @@ def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
         "speed": "sped up",
         "direction": "reversed",
         "light": "light on",
+        "uplight": "up light on",
         "brightness": "brightness changed",
         "color": "color changed",
     }
@@ -635,15 +694,20 @@ async def _main(args: argparse.Namespace) -> int:
         firmware = info["module"].get("firmware_version", "unknown")
         print(f"Device ...{device[-4:]}: {model}, firmware {firmware}")
         print(f"Current state: {_brief(original)}  {_brief(original, 'light')}")
-        if LIGHT not in original and any(c.group == "light" for c in chosen):
-            print("This device reports no light registers, so the light cases are left out.")
-            chosen = [c for c in chosen if c.group != "light"]
-            if not chosen:
-                return 2
+        if UP_LIGHT in original:
+            print(f"Up light: {_brief(original, 'uplight')}")
+        for group, (power, _, name) in LIGHTS.items():
+            if power in original or not any(c.group == group for c in chosen):
+                continue
+            print(f"This device reports no {name} registers, so the {name} cases are left out.")
+            chosen = [c for c in chosen if c.group != group]
+        if not chosen:
+            return 2
         groups = {c.group for c in chosen}
         does = {
             "fan": "switches the fan on and off and changes its speed and direction",
             "light": "switches the light on and off and changes its brightness and color",
+            "uplight": "switches the up light on and off and changes its brightness and color",
         }
         print(f"\nThis runs {len(chosen)} case(s) over several minutes. It")
         for group in sorted(groups):
@@ -684,19 +748,22 @@ async def _main(args: argparse.Namespace) -> int:
                     session, "running" if running else "off", base, args.settle, False
                 )
                 print(f"    {state}")
-            if any(k in session.written for k in SHOWN["light"]):
+            for group, (power, brightness, name) in LIGHTS.items():
+                # Every case in a group writes its power register to set the start state.
+                if power not in session.written:
+                    continue
                 # Brightness and color first, power last: either may switch the light on.
                 levels = {
                     k: original[k]
-                    for k in (BRIGHTNESS, COLOR)
+                    for k in (brightness, COLOR)
                     if isinstance(original.get(k), int)
                     and session.written.get(k, original[k]) != original[k]
                 }
                 if levels:
                     await session.set_and_listen(levels, 3.0)
-                if isinstance(original.get(LIGHT), int):
-                    after = (await session.set_and_listen({LIGHT: original[LIGHT]}, 3.0)).after
-                    print(f"    light: cloud {_brief(after, 'light')}")
+                if isinstance(original.get(power), int):
+                    after = (await session.set_and_listen({power: original[power]}, 3.0)).after
+                    print(f"    {name}: cloud {_brief(after, group)}")
             _emit(args, rows, info, session.notes)
     return 0
 
@@ -705,7 +772,8 @@ def _chosen(args: argparse.Namespace) -> list[Case]:
     """The cases to run: those named by --cases, else one whole group."""
     if args.cases:
         return [c for c in CASES if c.label in args.cases]
-    return [c for c in CASES if c.group == ("light" if args.lights else "fan")]
+    group = "uplight" if args.up_light else "light" if args.lights else "fan"
+    return [c for c in CASES if c.group == group]
 
 
 def _labels(text: str) -> set[str]:
@@ -718,9 +786,16 @@ def _labels(text: str) -> set[str]:
 def _parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true", help="print the cases and exit")
-    parser.add_argument("--cases", type=_labels, default=set(), help="cases to run, such as 1,5,L3")
+    parser.add_argument(
+        "--cases", type=_labels, default=set(), help="cases to run, such as 1,5,L3,U1"
+    )
     parser.add_argument(
         "--lights", action="store_true", help="run the light cases instead of the fan cases"
+    )
+    parser.add_argument(
+        "--up-light",
+        action="store_true",
+        help="run the up light cases (fans with two lights) instead of the fan cases",
     )
     parser.add_argument("--repeat", type=int, default=0, help="override every case's repeat count")
     parser.add_argument("--speed", type=int, default=50, help="base running speed (default 50)")
@@ -744,7 +819,7 @@ def main() -> int:
         for case in CASES:
             payloads = ", ".join(json.dumps(p) for p in case.payloads[:3])
             more = f" ... ({len(case.payloads)} payloads)" if len(case.payloads) > 3 else ""
-            head = f"{case.label:>2}. {case.title:<27} from {case.start:<9} x{case.repeat}"
+            head = f"{case.label:>2}. {case.title:<30} from {case.start:<12} x{case.repeat}"
             print(f"{head}  {payloads}{more}")
         return 0
     try:
