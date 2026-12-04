@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [0.11.2](https://github.com/tjbaker/homeassistant-fansync/compare/0.11.1...0.11.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* build config flow schemas with probatio for HA 2026.10 ([#266](https://github.com/tjbaker/homeassistant-fansync/issues/266)) ([3230e65](https://github.com/tjbaker/homeassistant-fansync/commit/3230e65c36a1025c4d9aa3be013ea60649fb0d40))
+* bump github/codeql-action from 4.39.0 to 4.39.1 ([#281](https://github.com/tjbaker/homeassistant-fansync/issues/281)) ([055682f](https://github.com/tjbaker/homeassistant-fansync/commit/055682f25e390c3d7342a168b839f4339052e26d))
+* bump github/codeql-action from 4.39.1 to 4.39.5 ([#293](https://github.com/tjbaker/homeassistant-fansync/issues/293)) ([1526eb0](https://github.com/tjbaker/homeassistant-fansync/commit/1526eb0485c3037a1a01f1e38a2b476c61e1b7b5))
+* bump mypy from 2.4.0 to 2.4.1 ([#285](https://github.com/tjbaker/homeassistant-fansync/issues/285)) ([99a2b45](https://github.com/tjbaker/homeassistant-fansync/commit/99a2b45c2a3c8d810b926cb0dcd1cdceb106da3f))
+* bump pycares from 5.2.0 to 5.2.1 ([#279](https://github.com/tjbaker/homeassistant-fansync/issues/279)) ([1d5fc76](https://github.com/tjbaker/homeassistant-fansync/commit/1d5fc76e049e5bd9ed6e0c47f9716ff27a2d2bcb))
+* bump ruff from 0.16.10 to 0.17.1 ([#280](https://github.com/tjbaker/homeassistant-fansync/issues/280)) ([d0f1961](https://github.com/tjbaker/homeassistant-fansync/commit/d0f19612c0855c9707a007f33c8fc5fadeebe955))
+* bump ruff from 0.17.1 to 0.17.3 ([#284](https://github.com/tjbaker/homeassistant-fansync/issues/284)) ([417ec41](https://github.com/tjbaker/homeassistant-fansync/commit/417ec4136bbeb456fdc54d5bb630dffe5c812889))
+* bump ruff from 0.17.3 to 0.17.6 ([#292](https://github.com/tjbaker/homeassistant-fansync/issues/292)) ([7e64b97](https://github.com/tjbaker/homeassistant-fansync/commit/7e64b97fc332bf0c4fc3c0f146669da40f57c53c))
+* bump the homeassistant-test-stack group with 2 updates ([#278](https://github.com/tjbaker/homeassistant-fansync/issues/278)) ([8650d92](https://github.com/tjbaker/homeassistant-fansync/commit/8650d923d0f31ad4d47beef9e4d71c65069bc5b9))
+* bump the homeassistant-test-stack group with 2 updates ([#283](https://github.com/tjbaker/homeassistant-fansync/issues/283)) ([c105191](https://github.com/tjbaker/homeassistant-fansync/commit/c1051917b2efd3f10328d53fa8550abd8fc3ff1d))
+* bump websockets from 17.2 to 17.3 ([#282](https://github.com/tjbaker/homeassistant-fansync/issues/282)) ([5755689](https://github.com/tjbaker/homeassistant-fansync/commit/5755689da2458bb44e9877f11fcbbe51287daa77))
+* bump websockets from 17.3 to 17.4 ([#288](https://github.com/tjbaker/homeassistant-fansync/issues/288)) ([2d5b7f4](https://github.com/tjbaker/homeassistant-fansync/commit/2d5b7f4d365f841b272b4f04385d8b54ecfce906))
+* stop using DeviceInfo as a mapping and the UNDEFINED alias ([#295](https://github.com/tjbaker/homeassistant-fansync/issues/295)) ([13df3f8](https://github.com/tjbaker/homeassistant-fansync/commit/13df3f8cba1772b1db7f17443fd79bffba6b907a))
+
 ## [0.11.1](https://github.com/tjbaker/homeassistant-fansync/compare/0.11.0...0.11.1) (2026-10-02)
 
 
