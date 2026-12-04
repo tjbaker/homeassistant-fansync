@@ -25,7 +25,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.typing import UNDEFINED
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .client import FanSyncClient
@@ -40,7 +39,7 @@ from .const import (
     STATUS_HISTORY_MAX,
     coerce_status_int,
 )
-from .device_utils import create_device_info
+from .device_utils import device_details
 from .diagnostics_utils import _PROTOCOL_KEY_RE, summarize_status_snapshot
 
 SCAN_INTERVAL = timedelta(seconds=DEFAULT_FALLBACK_POLL_SECS)
@@ -309,31 +308,19 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
             )
             if not device:
                 continue
-            # Build updated device info from current profile data
-            device_info = create_device_info(self.client, device_id)
-            # Only update if we have actual data to update (check for None, not falsiness)
-            if not any(
-                (
-                    device_info.get("manufacturer") is not None,
-                    device_info.get("model") is not None,
-                    device_info.get("sw_version") is not None,
-                    device_info.get("connections") is not None,
-                )
-            ):
-                continue
-            # Update the device registry entry with new information. HA requires
-            # the full connection set (merge_connections is deprecated), so union
-            # the newly discovered connections with what the device already has.
-            new_connections = device_info.get("connections")
-            self._device_registry.async_update_device(
-                device.id,
-                manufacturer=device_info.get("manufacturer"),
-                model=device_info.get("model"),
-                sw_version=device_info.get("sw_version"),
-                new_connections=(
-                    device.connections | new_connections if new_connections else UNDEFINED
-                ),
-            )
+            # Update the device registry entry from current profile data. HA
+            # requires the full connection set (merge_connections is deprecated),
+            # so union the newly discovered connections with what the device
+            # already has, and leave them alone when the profile has none.
+            details = device_details(self.client, device_id)
+            updates: dict[str, Any] = {
+                "manufacturer": details.manufacturer,
+                "model": details.model,
+                "sw_version": details.sw_version,
+            }
+            if details.connections:
+                updates["new_connections"] = device.connections | details.connections
+            self._device_registry.async_update_device(device.id, **updates)
             # Mark this device as updated
             self._registry_updated.add(device_id)
 
