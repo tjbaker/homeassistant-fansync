@@ -165,6 +165,7 @@ Fans do not agree about the same write. One model reports a bare power-off and a
 ```bash
 make probe                                  # fan matrix, about ten minutes
 make probe ARGS='--lights'                  # light matrix (L1 to L7), about five minutes
+make probe ARGS='--up-light'                # up light matrix (U1 to U5), fans with two lights
 make probe ARGS='--list'                    # show the cases without touching anything
 make probe ARGS='--cases 1,5,L3 --out probe-report.md'  # selected cases, save the report
 ```

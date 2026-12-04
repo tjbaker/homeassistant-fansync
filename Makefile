@@ -38,7 +38,7 @@ type-check: ## Run mypy
 
 check: coverage lint format-check type-check ## Run every check CI runs
 
-probe: ## Measure how a real fan responds to raw writes (interactive); ARGS='--lights' for the light
+probe: ## Measure how a real fan responds to raw writes (interactive); ARGS='--lights' or '--up-light' for the lights
 	$(PY) scripts/probe_device.py $(ARGS)
 
 # --- Local Home Assistant in Docker (see docker-compose.yml, dev-config/) ---
