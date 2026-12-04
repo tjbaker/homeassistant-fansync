@@ -21,5 +21,5 @@ pytest-homeassistant-custom-component==0.13.375
 pre-commit==4.7.0
 ruff==0.17.6
 # Runtime deps required by integration (for local tests)
-httpx==0.28.1
+httpx==0.29.0
 websockets==17.4
