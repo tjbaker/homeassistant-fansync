@@ -129,9 +129,9 @@ ConfigEntry → __init__.py → FanSyncClient (WebSocket)
 
 Read this before changing anything an entity writes. These rules were learned from live hardware and one of them from a regression.
 
-**Registers**: `H00` power, `H01` preset (0 normal, 1 fresh air), `H02` speed (1 to 100), `H06` direction (0 forward, 1 reverse), `H0B` light power, `H0C` light brightness (1 to 100), `H04` light color temperature in Kelvin (shared by both lights), `H09` up light power and `H0A` up light brightness (1 to 100) on dual-light receivers (LD5), `H0D` the app's Home Away mode. `H05` and `H0E` are undecoded.
+**Registers**: `H00` power, `H01` preset (0 normal, 1 fresh air), `H02` speed (1 to 100), `H06` direction (0 forward, 1 reverse), `H0B` light power, `H0C` light brightness (1 to 100), `H04` light color temperature in Kelvin, `H0D` the app's Home Away mode. `H05` and `H0E` are undecoded.
 
-The up light registers (`H09`, `H0A`) come from Fanimation's information model and have only been checked through Home Assistant on a TorchAire64-FD6R1LD5: both lights switch and the up light takes brightness. Whether the fan reports `H09` writes is not measured.
+Dual-light receivers (LD5) add `H09` for the up light power and `H0A` for the up light brightness (1 to 100); `H04` color temperature is shared by both lights. They come from Fanimation's information model and have only been checked through Home Assistant on a TorchAire64-FD6R1LD5: both lights switch and the up light takes brightness. Whether the fan reports `H09` writes is not measured.
 
 **Home Away (`H0D`)**, measured on the Kute60 only: turning it on stops the fan (`H0D` 1 and `H00` 0 arrive in one report), turning it off leaves the fan stopped, and a power-on write clears it. The fan reports every one of those. The switch writes `{"H0D": x}` alone and is created only for devices whose status contains the register. What the mode does to a real light is not known.
 
