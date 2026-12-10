@@ -46,7 +46,7 @@ from .const import (
 )
 from .coordinator import FanSyncCoordinator
 from .device_utils import cloud_lightless_devices, create_device_info
-from .entity import FanSyncOptimisticEntity
+from .entity import FanSyncOptimisticEntity, add_entities_when_reported
 
 # Light installed only writes config; Home Away writes go through the client,
 # which serializes its own requests.
@@ -67,14 +67,16 @@ async def async_setup_entry(
         FanSyncLightInstalledSwitch(entry, client, did, cloud_lightless=did in cloud_lightless)
         for did in device_ids
     ]
-    coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
-    data = coordinator.data or {}
-    entities.extend(
-        FanSyncHomeAwaySwitch(coordinator, client, did)
-        for did in device_ids
-        if KEY_HOME_AWAY in (data.get(did) or {})
-    )
     async_add_entities(entities)
+    coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
+    add_entities_when_reported(
+        entry,
+        coordinator,
+        device_ids,
+        KEY_HOME_AWAY,
+        lambda did: FanSyncHomeAwaySwitch(coordinator, client, did),
+        async_add_entities,
+    )
 
 
 class FanSyncHomeAwaySwitch(FanSyncOptimisticEntity, SwitchEntity):

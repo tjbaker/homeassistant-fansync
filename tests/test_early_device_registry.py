@@ -13,7 +13,7 @@
 """Test early device registry update on initial setup."""
 
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
@@ -44,6 +44,9 @@ async def test_device_registry_updated_before_first_refresh(hass: HomeAssistant)
         pass
 
     mock_client.async_connect = mock_connect
+    # Teardown unloads the entry; a client that cannot be awaited fails it and
+    # leaves the coordinator's listeners and refresh timer behind.
+    mock_client.async_disconnect = AsyncMock()
 
     # Create config entry
     entry = MockConfigEntry(

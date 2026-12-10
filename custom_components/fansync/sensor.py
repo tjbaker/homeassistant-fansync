@@ -32,6 +32,7 @@ from .client import FanSyncClient
 from .const import DOMAIN, KEY_ERROR, coerce_status_int, error_state
 from .coordinator import FanSyncCoordinator
 from .device_utils import create_device_info
+from .entity import add_entities_when_reported
 
 # Coordinator-driven, read-only: nothing to serialize.
 PARALLEL_UPDATES = 0
@@ -45,11 +46,13 @@ async def async_setup_entry(
     client: FanSyncClient = entry.runtime_data["client"]
     coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
     device_ids = [d for d in (getattr(client, "device_ids", []) or [client.device_id]) if d]
-    data = coordinator.data or {}
-    async_add_entities(
-        FanSyncErrorSensor(coordinator, client, did)
-        for did in device_ids
-        if KEY_ERROR in (data.get(did) or {})
+    add_entities_when_reported(
+        entry,
+        coordinator,
+        device_ids,
+        KEY_ERROR,
+        lambda did: FanSyncErrorSensor(coordinator, client, did),
+        async_add_entities,
     )
 
 

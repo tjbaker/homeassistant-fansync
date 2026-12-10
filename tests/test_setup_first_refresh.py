@@ -39,6 +39,9 @@ async def test_setup_proceeds_when_first_refresh_times_out(
         async def async_connect(self):
             return None
 
+        async def async_disconnect(self):
+            return None
+
     with (
         patch("custom_components.fansync.FanSyncClient", return_value=_Client()),
         patch(
