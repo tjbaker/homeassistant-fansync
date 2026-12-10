@@ -863,6 +863,28 @@ class FanSyncClient:
             timeout=ws_timeout,
         )
 
+        # Until login succeeds nothing else holds this socket. A rejected login,
+        # a timeout or a cancellation must close it here, or every failed
+        # reconnect attempt leaves one more open connection behind.
+        logged_in = False
+        try:
+            await self._login_reconnected(ws, ws_timeout)
+            logged_in = True
+        finally:
+            if not logged_in:
+                await self._close_abandoned(ws)
+
+        self._ws = ws
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "_ensure_ws_connected: websocket reconnected successfully in %.0f ms",
+                (time.monotonic() - reconnect_start) * 1000,
+            )
+
+    async def _login_reconnected(
+        self, ws: websockets.asyncio.client.ClientConnection, ws_timeout: float
+    ) -> None:
+        """Log in on a freshly reconnected socket. Raises if the login is not accepted."""
         # Consume any server-initiated greeting before sending login (see async_connect)
         greeting = await self._ws_recv_greeting(ws)
         if greeting is not None:
@@ -870,7 +892,6 @@ class FanSyncClient:
                 _LOGGER.debug("server greeting on reconnect: %.200s", greeting)
             self._last_server_greeting = greeting
 
-        # Login
         await asyncio.wait_for(
             ws.send(
                 json.dumps(
@@ -889,17 +910,20 @@ class FanSyncClient:
             # The token is likely expired or invalid. Drop it so the next
             # reconnect re-authenticates via HTTP login (which yields a fresh
             # token, or surfaces a 401 that the coordinator maps to reauth).
-            # Without this, _token is never cleared and the refresh branch above
-            # is dead — a reconnect after token expiry would loop forever.
+            # Without this, _token is never cleared and the refresh branch in
+            # _reconnect is dead — a reconnect after token expiry would loop forever.
             self._token = None
             raise RuntimeError("WebSocket login failed")
 
-        self._ws = ws
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            _LOGGER.debug(
-                "_ensure_ws_connected: websocket reconnected successfully in %.0f ms",
-                (time.monotonic() - reconnect_start) * 1000,
-            )
+    async def _close_abandoned(self, ws: websockets.asyncio.client.ClientConnection) -> None:
+        """Close a socket that will not be used, without masking the error in flight."""
+        try:
+            await ws.close()
+        except Exception as exc:
+            # Best-effort cleanup on a path that is already failing: the login
+            # error being raised is the one that matters.
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug("Error closing abandoned WebSocket: %s: %s", type(exc).__name__, exc)
 
     async def _send_request(
         self,
