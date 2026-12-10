@@ -27,6 +27,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry, flush_store
 
 from custom_components.fansync.client import FanSyncClient
@@ -450,7 +451,7 @@ async def test_a_failed_write_keeps_the_assumption(
         raise RuntimeError("socket down")
 
     mock_client.async_set = _down
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
     await coordinator.async_refresh()
     await hass.async_block_till_done()

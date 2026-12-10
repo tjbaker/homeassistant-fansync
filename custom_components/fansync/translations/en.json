@@ -73,5 +73,13 @@
         "name": "Home Away"
       }
     }
+  },
+  "exceptions": {
+    "write_failed": {
+      "message": "The command could not be sent to the Fanimation cloud ({error}). Nothing was changed."
+    },
+    "write_timeout": {
+      "message": "The Fanimation cloud did not answer in time. The command may not have been applied."
+    }
   }
 }
