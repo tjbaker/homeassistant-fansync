@@ -73,5 +73,13 @@
         "name": "Absence"
       }
     }
+  },
+  "exceptions": {
+    "write_failed": {
+      "message": "La commande n'a pas pu être envoyée au cloud Fanimation ({error}). Rien n'a été modifié."
+    },
+    "write_timeout": {
+      "message": "Le cloud Fanimation n'a pas répondu à temps. La commande n'a peut-être pas été appliquée."
+    }
   }
 }

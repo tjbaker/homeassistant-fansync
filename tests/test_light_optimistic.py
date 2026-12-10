@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
@@ -74,7 +75,7 @@ async def test_light_turn_on_reverts_on_error(hass: HomeAssistant):
     assert state.state == "off"
 
     # Attempt to turn on should raise and revert to previous state
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "light",
             "turn_on",
@@ -97,7 +98,7 @@ async def test_light_turn_off_reverts_on_error(hass: HomeAssistant):
     assert state.state == "on"
 
     # Attempt to turn off should raise and revert to previous state
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "light",
             "turn_off",
