@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fansync.const import KEY_DIRECTION, KEY_POWER
@@ -70,7 +71,7 @@ async def test_set_percentage_reverts_on_error(hass: HomeAssistant):
     state = hass.states.get("fan.fansync_fan")
     assert state.attributes.get("percentage") == 20
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "fan",
             "set_percentage",
@@ -92,7 +93,7 @@ async def test_set_direction_reverts_on_error(hass: HomeAssistant):
     state = hass.states.get("fan.fansync_fan")
     assert state.attributes.get("direction") == "forward"
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "fan",
             "set_direction",

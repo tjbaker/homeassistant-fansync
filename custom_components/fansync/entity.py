@@ -28,7 +28,9 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
 
+import httpx
 from homeassistant.core import CALLBACK_TYPE, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -40,6 +42,7 @@ from .const import (
     CONFIRM_RETRY_DELAY_SEC,
     DEVICE_ACK_GRACE_SEC,
     DEVICE_ACK_OK,
+    DOMAIN,
     KEY_LIGHT_POWER,
     KEY_POWER,
     OPTIMISTIC_GUARD_SEC,
@@ -340,6 +343,32 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
                 return pushed, True
         return status, False
 
+    def _revert_optimistic(
+        self, optimistic: Mapping[str, int], before: Mapping[str, object]
+    ) -> None:
+        """Take a failed write's values back out of the coordinator cache.
+
+        Only this device's written registers are touched, in the cache as it is
+        now: a write can wait a full WebSocket timeout before it fails, and
+        putting back a snapshot taken before it would discard every push that
+        arrived meanwhile, for this fan and the others. Each register returns
+        to what the device last reported, or to its value before the write
+        when the device has not reported it.
+        """
+        all_data = dict(self.coordinator.data or {})
+        current = all_data.get(self._device_id)
+        merged = dict(current) if isinstance(current, dict) else {}
+        for key in optimistic:
+            reported = self._device_value(key)
+            if reported is not None:
+                merged[key] = reported
+            elif key in before:
+                merged[key] = before[key]
+            else:
+                merged.pop(key, None)
+        all_data[self._device_id] = merged
+        self.coordinator.async_set_updated_data(all_data)
+
     async def _apply_with_optimism(
         self,
         optimistic: dict[str, int],
@@ -375,8 +404,11 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         self._confirmed_by_push = False  # Reset flag for new optimistic update
         try:
             await self.client.async_set(payload, device_id=self._device_id)
-        except RuntimeError as exc:
-            # Only revert on explicit failure; otherwise keep optimistic state
+        except (RuntimeError, TimeoutError, OSError, httpx.HTTPError) as exc:
+            # The write was not acknowledged, so the requested state must not
+            # stay on screen. A timeout used to be let through: nothing then
+            # scheduled the guard expiry, and the requested value stayed in the
+            # coordinator cache until the next poll, or for good with polling off.
             # Clear guard first so revert is not ignored
             self._optimistic_until = None
             self._optimistic_predicate = None
@@ -391,8 +423,13 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
                     len(self._overlay),
                     type(exc).__name__,
                 )
-            self.coordinator.async_set_updated_data(all_previous)
-            raise
+            self._revert_optimistic(optimistic, prev_for_device)
+            timed_out = isinstance(exc, TimeoutError)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="write_timeout" if timed_out else "write_failed",
+                translation_placeholders={"error": type(exc).__name__},
+            ) from exc
         # A register just written to a new value is no longer assumed: this
         # write's own outcome decides what it holds. Done only once the write has
         # gone out, so a failed write leaves the assumption in place.

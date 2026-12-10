@@ -27,6 +27,7 @@ import httpx
 import websockets
 import websockets.asyncio.client
 from homeassistant.core import HomeAssistant
+from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
 
 from .const import (
@@ -736,21 +737,20 @@ class FanSyncClient:
                     )
                 timeout_errors += 1
                 if timeout_errors >= WS_RECV_TIMEOUT_ERROR_THRESHOLD:
-                    # Reconnect after consecutive timeouts
+                    # A quiet socket times out too, so this only reconnects when
+                    # the socket is no longer open. Idle is not a failure.
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug(
-                            "triggering reconnect after %d consecutive errors backoff=%.1fs",
+                            "checking connection after %d consecutive timeouts backoff=%.1fs",
                             timeout_errors,
                             backoff_sec,
                         )
                     try:
-                        await self._ensure_ws_connected()
+                        reconnected = await self._ensure_ws_connected()
                         timeout_errors = 0
                         backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-                        self.metrics.record_reconnect()
-                        self._last_reconnect_utc = datetime.now(UTC).isoformat()
-                        if _LOGGER.isEnabledFor(logging.DEBUG):
-                            _LOGGER.debug("reconnect successful, backoff reset")
+                        if reconnected:
+                            self._record_reconnect()
                     except Exception as reconnect_err:
                         if _LOGGER.isEnabledFor(logging.DEBUG):
                             _LOGGER.debug(
@@ -773,11 +773,11 @@ class FanSyncClient:
                     _LOGGER.debug("recv error=%s err=%s", type(err).__name__, err)
                 # Connection closed, trigger reconnect
                 try:
-                    await self._ensure_ws_connected()
+                    reconnected = await self._ensure_ws_connected()
                     timeout_errors = 0
                     backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-                    self.metrics.record_reconnect()
-                    self._last_reconnect_utc = datetime.now(UTC).isoformat()
+                    if reconnected:
+                        self._record_reconnect()
                 except Exception as reconnect_err:
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug(
@@ -793,8 +793,17 @@ class FanSyncClient:
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug("_recv_loop exited (client disconnected)")
 
-    async def _ensure_ws_connected(self) -> None:
+    def _record_reconnect(self) -> None:
+        self.metrics.record_reconnect()
+        self._last_reconnect_utc = datetime.now(UTC).isoformat()
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug("reconnect successful, backoff reset")
+
+    async def _ensure_ws_connected(self) -> bool:
         """Ensure the WebSocket is connected, serializing concurrent reconnects.
+
+        Returns True when this call reconnected, False when the socket was
+        already open (including when another caller reconnected it first).
 
         The fast path (already OPEN) returns without taking the lock. Otherwise a
         single reconnect runs under ``_reconnect_lock`` so that a background
@@ -802,13 +811,14 @@ class FanSyncClient:
         and orphan one of them.
         """
         if self._ws is not None and self._ws.state == State.OPEN:
-            return
+            return False
         async with self._reconnect_lock:
             # Re-check under the lock: another caller may have completed the
             # reconnect while we were waiting to acquire it.
             if self._ws is not None and self._ws.state == State.OPEN:
-                return
+                return False
             await self._reconnect()
+            return True
 
     async def _reconnect(self) -> None:
         """Reconnect and re-authenticate the WebSocket. Caller holds the lock."""
@@ -951,7 +961,9 @@ class FanSyncClient:
                         timeout=ws_timeout,
                     )
                     break
-                except (OSError, RuntimeError, TimeoutError) as err:
+                except (OSError, RuntimeError, TimeoutError, ConnectionClosed) as err:
+                    # ConnectionClosed is none of the others: the socket can pass
+                    # the open check above and still close before the send lands.
                     # If it's the first attempt, try to force reconnect and retry
                     if attempt == 0:
                         if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -971,6 +983,9 @@ class FanSyncClient:
                         continue
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug("send retry failed (%s): %s", type(err).__name__, err)
+                    if isinstance(err, ConnectionClosed):
+                        # Callers handle RuntimeError as "the request did not go out".
+                        raise RuntimeError("WebSocket closed while sending") from err
                     raise
 
             # Wait for _recv_loop to fulfill the Future

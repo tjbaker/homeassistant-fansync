@@ -41,8 +41,14 @@ def _push_device_change(status: dict[str, int]) -> str:
     )
 
 
-async def test_recv_loop_reconnects_after_timeouts(hass: HomeAssistant, mock_websocket) -> None:
-    """Test that recv loop reconnects after 3 consecutive timeouts."""
+async def test_recv_loop_checks_connection_after_timeouts(
+    hass: HomeAssistant, mock_websocket
+) -> None:
+    """The receive loop checks the connection after 3 consecutive timeouts and keeps reading.
+
+    The mock socket stays open, so no reconnect happens here; see
+    test_client_idle_and_closed_send.py for the idle and the closed cases.
+    """
     c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
 
     with (

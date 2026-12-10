@@ -97,8 +97,8 @@ rules:
   # ==========================================================================
   
   action-exceptions:
-    status: exempt
-    comment: No custom service actions; standard fan/light services handle exceptions per HA core
+    status: done
+    comment: A failed or timed-out write raises a translated HomeAssistantError (write_failed, write_timeout) from entity.py
   
   config-entry-unloading:
     status: done
