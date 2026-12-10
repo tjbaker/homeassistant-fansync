@@ -183,6 +183,7 @@ async def test_lightless_option_removes_both_lights(
         ("Corke36-FD6R1L5", 2700, (2700, 3000, 3500, 4000, 5000)),
         ("Corke36", 2700, (2700, 3000, 3500, 4000, 5000)),
         ("X-FDR1L3", 4000, (3000, 4000, 5000)),
+        ("X-FAR1L3", 4000, (3000, 4000, 5000)),
         ("Mystery", 4000, (3000, 4000, 5000)),
         (None, 5000, (3000, 4000, 5000)),
     ],
@@ -195,7 +196,19 @@ def test_presets_follow_the_receiver_code(
 
 @pytest.mark.parametrize(
     ("model", "h04"),
-    [("X-FDR1L3", 2700), ("X-FD6R1L5", 6500), ("Mystery", 3500), ("X-FD6R1L5", None)],
+    [
+        ("X-FDR1L3", 2700),
+        ("X-FD6R1L5", 6500),
+        ("Mystery", 3500),
+        ("X-FD6R1L5", None),
+        # No CCT component for L0 to L2, and H04 is a timer on standalone lights.
+        ("OdynCustom-FDR1L2", 4000),
+        ("X-FDR1L0", 3000),
+        ("X-L2", 3000),
+        # Not receiver names: no dash, or a suffix that is not a receiver.
+        ("Model5", 2700),
+        ("Foo-Hall5", 2700),
+    ],
 )
 def test_presets_need_an_in_profile_h04(model: str, h04: int | None) -> None:
     status = {} if h04 is None else {"H04": h04}

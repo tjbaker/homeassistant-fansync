@@ -55,8 +55,13 @@ LIGHT_COLOR_TEMP_FIVE_PRESETS = (2700, 3000, 3500, 4000, 5000)
 
 # Fanimation's information model sets the CCT presets per receiver type, which
 # is the light code at the end of the model name (FD6R1L5 -> 5, FDR1LD5 -> 5,
-# FD6R2L5T -> 5). Codes 4 and 5 hold five presets, code 3 holds three.
-LIGHT_COLOR_TEMP_RECEIVER_PRESETS = {
+# FD6R2L5T -> 5). Codes 4 and 5 hold five presets, code 3 holds three. Codes 0
+# to 2 have no CCT component, so they are brightness-only; the empty tuple keeps
+# them from falling through to the legacy guess.
+LIGHT_COLOR_TEMP_RECEIVER_PRESETS: dict[str, tuple[int, ...]] = {
+    "0": (),
+    "1": (),
+    "2": (),
     "3": LIGHT_COLOR_TEMP_PRESETS_KELVIN,
     "4": LIGHT_COLOR_TEMP_FIVE_PRESETS,
     "5": LIGHT_COLOR_TEMP_FIVE_PRESETS,
@@ -71,8 +76,10 @@ LIGHT_COLOR_TEMP_MODEL_PRESETS = {
     "corke": LIGHT_COLOR_TEMP_FIVE_PRESETS,
 }
 
-# Light code at the end of a receiver name: L5, LD5, L5T.
-_RECEIVER_LIGHT_CODE = re.compile(r"l(?:d)?(\d)t?$")
+# The receiver after the dash in a model name: FD6R1L5, FDR1LD5, FD6R2L5T, FAR1L3,
+# or the bare L1 / L2 of a standalone light. Fanimation's families all match
+# ".*-<receiver>$", so a name without a dash has no receiver.
+_RECEIVER_LIGHT_CODE = re.compile(r"(?:[a-z\d]*r\d+)?ld?(\d)t?")
 
 # Preset modes mapping
 PRESET_MODES = {0: "normal", 1: "fresh_air"}
@@ -230,10 +237,10 @@ def _normalize_model(model: object) -> str:
 
 def _receiver_light_presets(model: object) -> tuple[int, ...] | None:
     """Return the presets for the receiver code at the end of a model name."""
-    if not isinstance(model, str):
+    if not isinstance(model, str) or "-" not in model:
         return None
     receiver = model.rsplit("-", 1)[-1].casefold()
-    match = _RECEIVER_LIGHT_CODE.search(receiver)
+    match = _RECEIVER_LIGHT_CODE.fullmatch(receiver)
     return LIGHT_COLOR_TEMP_RECEIVER_PRESETS.get(match.group(1)) if match else None
 
 
@@ -245,8 +252,9 @@ def resolve_light_color_temp_presets(
 
     H04 is present on devices that do not have a tunable light, so presence of
     the key is not sufficient. The receiver code in the model name selects the
-    preset list (Fanimation's information model), then the Corke prefix, but
-    the current H04 value must still be one of those presets. Unknown models
+    preset list (Fanimation's information model; codes 0 to 2 have none), then
+    the Corke prefix, but the current H04 value must still be one of those
+    presets. Unknown models
     use the original three-preset behavior only when H04 is one of the known
     three-preset values; otherwise the light remains brightness-only.
     """
