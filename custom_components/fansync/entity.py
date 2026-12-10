@@ -28,8 +28,10 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, callback
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.entity import DeviceInfo, Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -47,6 +49,40 @@ from .const import (
 )
 from .coordinator import FanSyncCoordinator
 from .device_utils import confirm_after_initial_delay, create_device_info, module_attrs
+
+
+def add_entities_when_reported(
+    entry: ConfigEntry,
+    coordinator: FanSyncCoordinator,
+    device_ids: Iterable[str],
+    key: str,
+    factory: Callable[[str], Entity],
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Create an entity per device as soon as its status contains ``key``.
+
+    Entities that exist only for devices reporting a register used to be
+    decided once, at platform setup. Setup deliberately continues when the
+    first status read fails, so a device whose first read was lost never got
+    them until the entry was reloaded. This checks at setup and again on every
+    coordinator update, and adds each entity once.
+    """
+    pending = [d for d in device_ids if d]
+
+    @callback
+    def _add_ready() -> None:
+        if not pending:
+            return
+        data = coordinator.data or {}
+        ready = [d for d in pending if key in (data.get(d) or {})]
+        if not ready:
+            return
+        for device_id in ready:
+            pending.remove(device_id)
+        async_add_entities(factory(device_id) for device_id in ready)
+
+    _add_ready()
+    entry.async_on_unload(coordinator.async_add_listener(_add_ready))
 
 
 class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):

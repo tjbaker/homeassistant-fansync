@@ -24,7 +24,7 @@ from homeassistant.components.light import (
     LightEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -107,11 +107,32 @@ async def async_setup_entry(
 
     async_add_entities(entities)
 
+    @callback
+    def _add_missing() -> None:
+        """Create the Light of any lit device that does not have one yet.
+
+        Runs on every coordinator update as well as on a lightless change: a
+        device whose status could not be read during setup has no light channel
+        to show then, and used to stay without a Light until a reload.
+        """
+        current = coordinator.data or {}
+        added: list[FanSyncLight] = []
+        if isinstance(current, dict):
+            for did, status in current.items():
+                if did in lightless or did in active or not _has_light_channel(status):
+                    continue
+                active[did] = _make(did, status)
+                added.append(active[did])
+        if added:
+            async_add_entities(added)
+
     async def _on_lightless_changed(new_lightless: set[str]) -> None:
         """Add or remove Light entities in place when the lightless set changes."""
+        nonlocal lightless
+        lightless = set(new_lightless)
         ent_reg = er.async_get(hass)
         for did in list(active):
-            if did not in new_lightless:
+            if did not in lightless:
                 continue
             entity = active.pop(did)
             if entity.entity_id and ent_reg.async_get(entity.entity_id):
@@ -119,20 +140,12 @@ async def async_setup_entry(
                 ent_reg.async_remove(entity.entity_id)
             else:
                 await entity.async_remove()
-        current = coordinator.data or {}
-        added: list[FanSyncLight] = []
-        if isinstance(current, dict):
-            for did, status in current.items():
-                if did in new_lightless or did in active or not _has_light_channel(status):
-                    continue
-                active[did] = _make(did, status)
-                added.append(active[did])
-        if added:
-            async_add_entities(added)
+        _add_missing()
 
     entry.async_on_unload(
         async_dispatcher_connect(hass, lightless_signal(entry.entry_id), _on_lightless_changed)
     )
+    entry.async_on_unload(coordinator.async_add_listener(_add_missing))
 
 
 class FanSyncLight(FanSyncOptimisticEntity, LightEntity):
