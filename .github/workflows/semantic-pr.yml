@@ -12,19 +12,23 @@
 
 name: semantic-pull-request
 
+# GitHub blocks pull_request_target on public repositories by default (enforced
+# from 2026-12-02), which made every run of this workflow a startup failure.
+# Checking a title needs no secrets and no write access, so pull_request is
+# enough. The token is read-only on fork PRs, which is why the action's "wip"
+# option (it writes a commit status) is not used.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
+      - reopened
       - synchronize
 
 jobs:
   check:
     permissions:
-      pull-requests: write
-      statuses: write
-      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - uses: amannn/action-semantic-pull-request@v6
@@ -44,5 +48,4 @@ jobs:
             chore
             revert
           requireScope: false
-          wip: true
 

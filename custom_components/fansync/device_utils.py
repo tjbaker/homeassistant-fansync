@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
@@ -96,9 +97,19 @@ def cloud_no_direction_devices(client: Any, device_ids: Iterable[str]) -> set[st
     return _cloud_flagged_devices(client, device_ids, "hideFanDirection")
 
 
-def create_device_info(client: Any, device_id: str) -> DeviceInfo:
-    """Build DeviceInfo from the client's device profile for a device."""
-    device_id = device_id or "unknown"
+@dataclass(frozen=True, slots=True)
+class DeviceDetails:
+    """What the cloud profile says about a device, for the device registry."""
+
+    manufacturer: str
+    model: str
+    name: str
+    sw_version: str | None
+    connections: set[tuple[str, str]]
+
+
+def device_details(client: Any, device_id: str) -> DeviceDetails:
+    """Resolve a device's registry details from the client's cached profile."""
     brand = "Fanimation"
     model = "FanSync"
     name = "FanSync"
@@ -139,17 +150,35 @@ def create_device_info(client: Any, device_id: str) -> DeviceInfo:
         # Best-effort; fall back to the generic name
         pass
 
-    info = DeviceInfo(
-        identifiers={(DOMAIN, device_id)},
+    return DeviceDetails(
         manufacturer=brand,
         model=model,
         name=name,
         sw_version=sw,
-        serial_number=device_id,
+        connections={(CONNECTION_NETWORK_MAC, mac)} if mac else set(),
     )
-    if mac:
-        info["connections"] = {(CONNECTION_NETWORK_MAC, mac)}
-    return info
+
+
+def create_device_info(client: Any, device_id: str) -> DeviceInfo:
+    """Build DeviceInfo from the client's device profile for a device."""
+    device_id = device_id or "unknown"
+    details = device_details(client, device_id)
+    # Leave connections out when the MAC is unknown, rather than passing an
+    # empty set.
+    connections: dict[str, set[tuple[str, str]]] = (
+        {"connections": details.connections} if details.connections else {}
+    )
+    return DeviceInfo(
+        identifiers={(DOMAIN, device_id)},
+        manufacturer=details.manufacturer,
+        model=details.model,
+        name=details.name,
+        sw_version=details.sw_version,
+        serial_number=device_id,
+        # DeviceInfo is a TypedDict before HA 2026.12 (a dataclass from then on),
+        # and mypy cannot check ** expansion into a TypedDict.
+        **connections,  # type: ignore[typeddict-item]
+    )
 
 
 def module_attrs(client: Any, device_id: str) -> dict[str, object] | None:
