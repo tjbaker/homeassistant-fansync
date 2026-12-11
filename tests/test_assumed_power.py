@@ -33,7 +33,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import MockConfigEntry, flush_store
+from pytest_homeassistant.common import MockConfigEntry, flush_store
 
 from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient

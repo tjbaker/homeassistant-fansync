@@ -35,7 +35,7 @@ from custom_components.fansync.const import (
     KEY_PRESET,
     KEY_SPEED,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from tests.helpers import mock_http_client
 
 

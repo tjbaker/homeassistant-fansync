@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.const import KEY_DIRECTION, KEY_POWER
 from custom_components.fansync.coordinator import FanSyncCoordinator

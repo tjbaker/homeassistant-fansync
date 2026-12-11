@@ -15,7 +15,7 @@ from __future__ import annotations
 from custom_components.fansync.client import FanSyncClient
 from typing import cast
 from typing import Any
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
 
