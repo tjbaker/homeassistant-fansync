@@ -94,7 +94,7 @@ Every Docker step has a make target that wraps `docker compose`; run `make help`
 **Access Home Assistant:**
 - Open: http://localhost:8123
 - **First time only**: Complete 30-second onboarding (create account, e.g., "dev"/"dev")
-- **After onboarding**: No login required! (trusted network config)
+- **After onboarding**: the browser stays logged in; a new browser or a reset volume asks again
 - Add FanSync integration: Settings → Devices & Services → Add Integration → "FanSync"
   - **Note**: If you encounter SSL errors, uncheck "Verify SSL certificate" (some Docker environments have certificate trust issues)
 

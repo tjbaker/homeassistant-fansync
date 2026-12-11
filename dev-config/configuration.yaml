@@ -11,8 +11,8 @@
 # limitations under the License.
 #
 # Development configuration for Home Assistant
-# This file enables trusted network authentication so you can skip
-# creating a username/password for local development.
+# Debug logging for the integration, a small recorder and the default
+# components. HTTP and authentication are left at Home Assistant's defaults.
 
 # Core configuration
 homeassistant:
@@ -37,28 +37,6 @@ frontend:
 
 # Enable config UI
 config:
-
-# HTTP configuration - trust local network (no auth required!)
-# DEPRECATED IN HA 2026.9, STOPS WORKING IN 2027.2: the http: block is now
-# configured from the UI (Settings > System > Network). HA imports this block
-# into its own storage on first boot and then raises a repair asking for it to
-# be removed. It is kept here on purpose so a fresh volume (docker compose
-# down -v) still bootstraps without a login; click "Ignore" on the repair.
-# Once the image is on 2027.2 or later, remove this block and configure the
-# same values through the UI after the first start.
-http:
-  # Trust connections from localhost and Docker network
-  # This allows you to access HA without logging in
-  trusted_proxies:
-    - 127.0.0.1
-    - ::1
-    - 172.17.0.0/16  # Docker default bridge network
-  use_x_forwarded_for: true
-  
-  # IMPORTANT: This skips authentication for trusted networks
-  # DO NOT use this in production!
-  ip_ban_enabled: false
-  login_attempts_threshold: -1
 
 # Enable logging
 logger:
