@@ -72,6 +72,68 @@ SWEEP = (19, 20, 34, 35, 49, 50, 64, 65, 79, 80, 99, 100)
 BRIGHTNESS_SWEEP = (1, 10, 25, 50, 75, 100)
 # Every preset a known fixture holds, plus 6500 as a value none is known to hold.
 COLOR_SWEEP = (2700, 3000, 3500, 4000, 5000, 6500)
+# Values every measured light holds exactly, so a difference in the report is the
+# write being dropped and not a value being rounded: 60 was once read as "lost"
+# on a light that rounds it to 50.
+BRIGHT, DIM = 100, 50
+WARM, COOL = 3000, 4000
+
+
+def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: str) -> tuple:
+    """The multi-register writes the integration sends for one light.
+
+    Each sequence first sets a baseline that differs from the target, one register
+    at a time (measured to work), and then sends the combined write as its last
+    step. Only that last row is the measurement.
+    """
+    on = f"{name} on"
+    return (
+        Case(
+            f"{prefix}{first}",
+            f"{name}: brightness + color",
+            on,
+            ({brightness: BRIGHT}, {COLOR: WARM}, {brightness: DIM, COLOR: COOL}),
+            "dimmer",
+            reset_between=False,
+            asks=("brightness", "color", "dimmer"),
+            why="last step: does a write of both apply both?",
+        ),
+        Case(
+            f"{prefix}{first + 1}",
+            f"{name}: on + brightness",
+            on,
+            ({brightness: BRIGHT}, {power: 0}, {power: 1, brightness: DIM}),
+            "dimmer",
+            reset_between=False,
+            asks=("brightness", "stayed_on", "dimmer"),
+            why="last step: does a turn-on carry a brightness?",
+        ),
+        Case(
+            f"{prefix}{first + 2}",
+            f"{name}: on + color",
+            on,
+            ({COLOR: WARM}, {power: 0}, {power: 1, COLOR: COOL}),
+            "recolored",
+            reset_between=False,
+            asks=("color", "stayed_on", "recolored"),
+            why="last step: does a turn-on carry a color?",
+        ),
+        Case(
+            f"{prefix}{first + 3}",
+            f"{name}: on + brightness + color",
+            on,
+            (
+                {brightness: BRIGHT},
+                {COLOR: WARM},
+                {power: 0},
+                {power: 1, brightness: DIM, COLOR: COOL},
+            ),
+            "dimmer",
+            reset_between=False,
+            asks=("brightness", "color", "stayed_on", "dimmer"),
+            why="last step: does a turn-on carry both?",
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -86,6 +148,11 @@ class Case:
     repeat: int = 1
     reset_between: bool = True
     why: str = ""
+    # One question per payload, for a sequence whose steps need different ones.
+    asks: tuple[str, ...] = ()
+
+    def question(self, index: int) -> str:
+        return self.asks[index] if self.asks else self.ask
 
     @property
     def group(self) -> str:
@@ -188,6 +255,7 @@ CASES: tuple[Case, ...] = (
         reset_between=False,
         why="which color temperatures exist?",
     ),
+    *_combined_cases("L", 8, LIGHT, BRIGHTNESS, "light"),
     Case(
         "U1",
         "up light: bare off",
@@ -232,6 +300,7 @@ CASES: tuple[Case, ...] = (
         reset_between=False,
         why="does the shared color register reach the up light?",
     ),
+    *_combined_cases("U", 6, UP_LIGHT, UP_BRIGHTNESS, "up light"),
 )
 
 
@@ -250,6 +319,7 @@ class Row:
     payload: dict[str, int]
     outcome: Outcome
     observed: str
+    ask: str = "none"
 
 
 class Session:
@@ -503,6 +573,9 @@ QUESTIONS = {
     "uplight": "Is the up light on now?",
     "brightness": "Did the brightness visibly change?",
     "color": "Did the color of the light visibly change?",
+    "stayed_on": "Is that light still on?",
+    "dimmer": "Is that light on, and clearly dimmer than it was at full brightness?",
+    "recolored": "Is that light on, and a different color than before it was switched off?",
 }
 
 
@@ -543,8 +616,9 @@ async def _run_case(
             push = f"push at {times}" if outcome.pushes else "NO push"
             print(f"    set {json.dumps(payload)}: acks={outcome.acks} {push}")
             print(f"    cloud now: {_brief(outcome.after, case.group)}")
-            observed = await _ask(QUESTIONS[case.ask], args.ask) if case.ask in QUESTIONS else "n/a"
-            rows.append(Row(case, step, start, payload, outcome, observed))
+            question = case.question(index)
+            observed = await _ask(QUESTIONS[question], args.ask) if question in QUESTIONS else "n/a"
+            rows.append(Row(case, step, start, payload, outcome, observed, question))
             status = outcome.after
 
 
@@ -609,6 +683,9 @@ def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
         "uplight": "up light on",
         "brightness": "brightness changed",
         "color": "color changed",
+        "stayed_on": "still on",
+        "dimmer": "on and dimmer",
+        "recolored": "on and recolored",
     }
     lines = [
         f"## FanSync probe: {model}, firmware {firmware}",
@@ -632,7 +709,7 @@ def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
             )
             continue
         push = ", ".join(f"{t:.1f} s" for t, _ in out.pushes) or "none"
-        fan = "n/a" if row.observed == "n/a" else f"{asked[row.case.ask]}: {row.observed}"
+        fan = "n/a" if row.observed == "n/a" else f"{asked[row.ask]}: {row.observed}"
         lines.append(
             f"| {row.step} | {row.case.title} | {begin} "
             f"| `{json.dumps(row.payload)}` | {', '.join(out.acks) or 'none'} | {push} "
@@ -817,9 +894,12 @@ def main() -> int:
     args = _parse(sys.argv[1:])
     if args.list:
         for case in CASES:
-            payloads = ", ".join(json.dumps(p) for p in case.payloads[:3])
-            more = f" ... ({len(case.payloads)} payloads)" if len(case.payloads) > 3 else ""
-            head = f"{case.label:>2}. {case.title:<30} from {case.start:<12} x{case.repeat}"
+            # A combined-write sequence ends in its measurement, so the last payload
+            # is always shown.
+            shown = case.payloads if len(case.payloads) <= 4 else case.payloads[:3]
+            payloads = ", ".join(json.dumps(p) for p in shown)
+            more = f" ... ({len(case.payloads)} payloads)" if len(case.payloads) > 4 else ""
+            head = f"{case.label:>3}. {case.title:<34} from {case.start:<12} x{case.repeat}"
             print(f"{head}  {payloads}{more}")
         return 0
     try:
