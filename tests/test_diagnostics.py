@@ -59,7 +59,6 @@ async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -236,7 +235,6 @@ async def test_diagnostics_warns_on_poor_connection(hass: HomeAssistant) -> None
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -344,7 +342,6 @@ async def test_diagnostics_handles_disconnected_state(hass: HomeAssistant) -> No
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -428,7 +425,6 @@ async def test_diagnostics_handles_no_data(hass: HomeAssistant) -> None:
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },

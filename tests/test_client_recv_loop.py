@@ -37,7 +37,7 @@ async def test_client_push_loop_invokes_callback(hass: HomeAssistant):
 
     seen: list[dict[str, int]] = []
 
-    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(

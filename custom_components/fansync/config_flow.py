@@ -84,7 +84,6 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 user_input[CONF_EMAIL],
                 user_input[CONF_PASSWORD],
                 user_input.get(CONF_VERIFY_SSL, True),
-                enable_push=False,
                 http_timeout_s=user_input.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS),
                 ws_timeout_s=user_input.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS),
             )
@@ -232,7 +231,6 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     email,
                     password,
                     verify_ssl,
-                    enable_push=False,
                     http_timeout_s=http_timeout,
                     ws_timeout_s=ws_timeout,
                 )

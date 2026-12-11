@@ -36,7 +36,7 @@ def _get_resp(status: dict[str, int], *, id_val: int) -> str:
 
 async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket) -> None:
     """Test that async_get_status correctly matches responses by request ID."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     def recv_generator():
         """Generator that provides responses with matching and mismatched IDs."""

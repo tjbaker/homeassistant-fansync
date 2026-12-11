@@ -53,7 +53,7 @@ def _get_ok(status: dict[str, int] | None = None) -> str:
 
 
 async def test_connect_sets_device_id(hass: HomeAssistant, mock_websocket) -> None:
-    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -88,7 +88,7 @@ async def test_connect_sets_device_id(hass: HomeAssistant, mock_websocket) -> No
 
 
 async def test_get_status_returns_mapping(hass: HomeAssistant, mock_websocket) -> None:
-    c = FanSyncClient(hass, "e", "p", verify_ssl=False, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=False)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -138,7 +138,7 @@ async def test_get_status_returns_mapping(hass: HomeAssistant, mock_websocket) -
 
 
 async def test_async_set_triggers_callback(hass: HomeAssistant, mock_websocket) -> None:
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -199,7 +199,7 @@ async def test_async_set_triggers_callback(hass: HomeAssistant, mock_websocket) 
 
 
 async def test_async_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websocket) -> None:
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -280,7 +280,7 @@ async def test_connect_ws_login_failure_raises(hass: HomeAssistant, mock_websock
 
 
 async def test_connect_ws_timeout_then_success_retries(hass: HomeAssistant):
-    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(

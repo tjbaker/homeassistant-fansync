@@ -142,13 +142,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
         if secs != 0:
             _LOGGER.info("FanSync fallback polling enabled interval=%ss", int(secs))
         if _LOGGER.isEnabledFor(logging.DEBUG):
-            enable_push = getattr(client, "_enable_push", True)
             _LOGGER.debug(
-                "setup interval=%s fallback_poll_s=%s verify_ssl=%s enable_push=%s",
+                "setup interval=%s fallback_poll_s=%s verify_ssl=%s",
                 coordinator.update_interval,
                 secs,
                 entry.data.get(CONF_VERIFY_SSL, True),
-                enable_push,
             )
 
         # Register a push callback if supported by the client

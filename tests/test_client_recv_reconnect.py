@@ -49,7 +49,7 @@ async def test_recv_loop_checks_connection_after_timeouts(
     The mock socket stays open, so no reconnect happens here; see
     test_client_idle_and_closed_send.py for the idle and the closed cases.
     """
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -105,7 +105,7 @@ async def test_recv_loop_checks_connection_after_timeouts(
 
 async def test_recv_loop_handles_device_change_push(hass: HomeAssistant, mock_websocket) -> None:
     """Test that device_change push updates are tracked and forwarded."""
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     def recv_generator():
         yield TimeoutError()  # no server greeting

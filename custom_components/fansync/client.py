@@ -69,7 +69,6 @@ class FanSyncClient:
         password: str,
         verify_ssl: bool = True,
         *,
-        enable_push: bool = True,
         http_timeout_s: int | float | None = None,
         ws_timeout_s: int | float | None = None,
     ):
@@ -77,7 +76,6 @@ class FanSyncClient:
         self.email = email
         self.password = password
         self.verify_ssl = verify_ssl
-        self._enable_push = enable_push
         self._http_timeout_s = http_timeout_s
         self._ws_timeout_s = ws_timeout_s
         self._ssl_context: ssl.SSLContext | None = None
@@ -1335,7 +1333,6 @@ class FanSyncClient:
             # Configuration
             "configuration": {
                 "verify_ssl": self.verify_ssl,
-                "enable_push": self._enable_push,
                 "http_timeout_s": self._http_timeout_s,
                 "ws_timeout_s": self._ws_timeout_s,
                 "http_timeout_effective_s": (
@@ -1361,7 +1358,6 @@ class FanSyncClient:
                 "last_recv_error_utc": self._last_recv_error_utc,
             },
             "push": {
-                "enabled": self._enable_push,
                 "updates_received": self.metrics.push_updates_received,
                 "last_push_age_s": last_push_age_s,
                 "last_push_utc": self._last_push_utc,

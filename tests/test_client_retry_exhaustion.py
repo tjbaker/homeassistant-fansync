@@ -25,7 +25,7 @@ from custom_components.fansync.client import FanSyncClient
 @pytest.mark.asyncio
 async def test_connect_retry_exhaustion_timeout(hass: HomeAssistant) -> None:
     """Test that connection fails after exhausting retries due to timeouts."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -52,7 +52,7 @@ async def test_connect_retry_exhaustion_timeout(hass: HomeAssistant) -> None:
 @pytest.mark.asyncio
 async def test_connect_retry_exhaustion_oserror(hass: HomeAssistant) -> None:
     """Test that connection fails after exhausting retries due to OSError."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -81,7 +81,7 @@ async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock
     """Test that connection succeeds on retry after initial failure."""
     import json
 
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -129,7 +129,7 @@ async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket) -
     import json
     import time
 
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,

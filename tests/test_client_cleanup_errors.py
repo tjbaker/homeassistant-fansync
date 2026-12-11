@@ -45,7 +45,7 @@ def _lst_device_ok(device_id: str = "id") -> str:
 @pytest.mark.asyncio
 async def test_disconnect_ws_close_exception(hass: HomeAssistant, mock_websocket) -> None:
     """Test that WebSocket close exceptions are handled gracefully during disconnect."""
-    client = FanSyncClient(hass, "e", "p", enable_push=True)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -86,7 +86,7 @@ async def test_disconnect_ws_close_exception(hass: HomeAssistant, mock_websocket
 @pytest.mark.asyncio
 async def test_disconnect_http_close_exception(hass: HomeAssistant, mock_websocket) -> None:
     """Test that HTTP close exceptions are handled gracefully during disconnect."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -126,7 +126,7 @@ async def test_disconnect_http_close_exception(hass: HomeAssistant, mock_websock
 @pytest.mark.asyncio
 async def test_disconnect_both_close_exceptions(hass: HomeAssistant, mock_websocket) -> None:
     """Test that both WS and HTTP close exceptions are handled gracefully."""
-    client = FanSyncClient(hass, "e", "p", enable_push=True)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -168,7 +168,7 @@ async def test_disconnect_both_close_exceptions(hass: HomeAssistant, mock_websoc
 @pytest.mark.asyncio
 async def test_disconnect_recv_task_cancel(hass: HomeAssistant, mock_websocket) -> None:
     """Test that recv task is properly cancelled during disconnect."""
-    client = FanSyncClient(hass, "e", "p", enable_push=True)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,

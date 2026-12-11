@@ -29,7 +29,7 @@ async def test_profile_caching_success(
     hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test successful profile caching during get_status."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         """Generator that provides responses in order."""
@@ -109,7 +109,7 @@ async def test_profile_caching_no_profile_in_response(
     hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that missing profile in response doesn't cause errors."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         """Generator that provides responses in order."""
@@ -172,7 +172,7 @@ async def test_profile_caching_empty_profile(
     hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that empty profile dict is handled correctly."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         """Generator that provides responses in order."""
@@ -236,7 +236,7 @@ async def test_profile_caching_with_keyerror(
     hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that KeyError during profile caching is handled gracefully."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         yield TimeoutError()  # no server greeting
@@ -293,7 +293,7 @@ async def test_profile_caching_with_wrong_type(
     hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that non-dict profile is ignored (not cached)."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         yield TimeoutError()  # no server greeting
@@ -356,7 +356,7 @@ async def test_profile_caching_with_wrong_type(
 @pytest.mark.asyncio
 async def test_profile_caching_multiple_devices(hass: HomeAssistant, mock_websocket) -> None:
     """Test that profiles are cached separately for different devices."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         yield TimeoutError()  # no server greeting
@@ -428,7 +428,7 @@ async def test_profile_caching_multiple_devices(hass: HomeAssistant, mock_websoc
 @pytest.mark.asyncio
 async def test_profile_caching_updates_existing(hass: HomeAssistant, mock_websocket) -> None:
     """Test that profile cache is updated if device profile changes."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         yield TimeoutError()  # no server greeting
@@ -499,7 +499,7 @@ async def test_profile_caching_updates_existing(hass: HomeAssistant, mock_websoc
 @pytest.mark.asyncio
 async def test_profile_retrieval_returns_shallow_copy(hass: HomeAssistant, mock_websocket) -> None:
     """Test that device_profile() returns a shallow copy (top-level keys safe)."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         yield TimeoutError()  # no server greeting
@@ -560,7 +560,7 @@ async def test_profile_caching_exception_in_try_block(
     hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that unexpected exceptions during profile caching are caught and logged."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         yield TimeoutError()  # no server greeting
@@ -630,7 +630,7 @@ async def test_profile_caching_exception_in_try_block(
 @pytest.mark.asyncio
 async def test_profile_retrieval_nonexistent_device(hass: HomeAssistant) -> None:
     """Test that device_profile() returns empty dict for unknown device."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     # Request profile for device that was never cached
     profile = client.device_profile("nonexistent_device")

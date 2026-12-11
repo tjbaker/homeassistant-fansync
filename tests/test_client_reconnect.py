@@ -36,7 +36,7 @@ def _get_ok(status: dict[str, int]) -> str:
 
 
 async def test_disconnect_on_unload(hass: HomeAssistant):
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -69,7 +69,7 @@ async def test_disconnect_on_unload(hass: HomeAssistant):
 
 async def test_set_retries_on_closed_socket(hass: HomeAssistant, mock_websocket):
     """Test that async_set retries on closed socket error."""
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
