@@ -22,22 +22,8 @@ from unittest.mock import patch, AsyncMock
 
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import get_ok, login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
-
-
-def _get_ok(status: dict[str, int]) -> str:
-    return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
 
 
 async def test_disconnect_on_unload(hass: HomeAssistant) -> None:
@@ -60,8 +46,8 @@ async def test_disconnect_on_unload(hass: HomeAssistant) -> None:
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
@@ -98,10 +84,10 @@ async def test_set_retries_on_closed_socket(hass: HomeAssistant, mock_websocket:
             yield TimeoutError()  # attempt 0 greeting
             # async_connect attempt 1 (retry): login send succeeds
             yield TimeoutError()  # attempt 1 greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             # recv_loop harmless message (consumed before set ack)
-            yield _login_ok()
+            yield login_ok()
             # Set ack (ID 3, allocated before connect)
             yield json.dumps({"status": "ok", "response": "set", "id": 3})
             # Keep recv loop alive

@@ -58,11 +58,11 @@ rules:
   
   docs-installation-instructions:
     status: done
-    comment: README provides HACS and manual installation with step-by-step instructions
+    comment: README provides Marketplace and manual installation with step-by-step instructions
   
   docs-removal-instructions:
     status: done
-    comment: README includes UI removal, HACS removal, and manual removal instructions
+    comment: README includes UI removal, Marketplace uninstall, and manual removal instructions
   
   entity-event-setup:
     status: done

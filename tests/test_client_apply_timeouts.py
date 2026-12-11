@@ -23,18 +23,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
 
 
 @pytest.mark.asyncio
@@ -58,8 +48,8 @@ async def test_apply_timeouts_http_only(hass: HomeAssistant, mock_websocket: Mag
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
@@ -100,8 +90,8 @@ async def test_apply_timeouts_ws_only(hass: HomeAssistant, mock_websocket: Magic
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
@@ -142,8 +132,8 @@ async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket: MagicMoc
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
@@ -189,8 +179,8 @@ async def test_apply_timeouts_http_used_by_next_login(
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")

@@ -22,17 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
-from tests.helpers import mock_http_client
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 
 
 def _push_status(status: dict[str, int]) -> str:
@@ -72,15 +62,15 @@ async def test_recv_loop_checks_connection_after_timeouts(
             """Generator for reconnect scenario."""
             # Initial connection
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Trigger reconnect (3 consecutive timeouts)
             yield TimeoutError("timeout")
             yield TimeoutError("timeout")
             yield TimeoutError("timeout")
             # Reconnect login
             yield TimeoutError()  # no server greeting on reconnect
-            yield _login_ok()
+            yield login_ok()
             # Push event after reconnect
             yield _push_status({"H02": 33})
             # Keep loop alive
@@ -118,8 +108,8 @@ async def test_recv_loop_handles_device_change_push(
 
     def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
-        yield _login_ok()
-        yield _lst_device_ok("dev")
+        yield login_ok()
+        yield lst_device_ok("dev")
         yield _push_device_change({"H06": 1, "H02": 33})
         while True:
             yield TimeoutError("timeout")

@@ -22,18 +22,8 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
 
 
 async def test_set_ack_status_immediate_push(
@@ -59,8 +49,8 @@ async def test_set_ack_status_immediate_push(
             """Generator for push ack scenario."""
             # Initial connection
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             # Set ACK with status data (ID 3, no reconnect with state=OPEN)
             yield json.dumps(
                 {

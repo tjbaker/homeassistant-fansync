@@ -16,7 +16,7 @@ limitations under the License.
 
 [![CI](https://github.com/tjbaker/homeassistant-fansync/actions/workflows/ci.yml/badge.svg)](https://github.com/tjbaker/homeassistant-fansync/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/tjbaker/homeassistant-fansync/branch/main/graph/badge.svg)](https://codecov.io/gh/tjbaker/homeassistant-fansync)
-[![HACS](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
+[![Marketplace](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![License](https://img.shields.io/github/license/tjbaker/homeassistant-fansync)](https://github.com/tjbaker/homeassistant-fansync/blob/main/LICENSE)
 
 Custom Home Assistant integration for Fanimation FanSync devices with cloud push updates, automatic reauthentication, and multi-language support.
@@ -28,8 +28,7 @@ Custom Home Assistant integration for Fanimation FanSync devices with cloud push
 ## Requirements
 
 - **Python:** 3.14+
-- **Home Assistant:** 2026.10.0 or newer (HACS enforces this minimum)
-- **HACS:** Optional (only if installing via HACS)
+- **Home Assistant:** 2026.11.0 or newer. The Marketplace offers an older release of the integration to anything older.
 - **Account:** Valid Fanimation FanSync account with registered devices
 
 ## Features
@@ -62,24 +61,28 @@ What each fan gets depends on what it reports: a Light entity only when it has a
 
 ## Installation
 
-### HACS (Recommended)
+### Marketplace (Recommended)
 
-1) In Home Assistant, go to HACS → Integrations.
-2) Click **Explore & Download Repositories**.
-3) Search for "FanSync".
-4) Click **Download** and confirm.
-5) Restart Home Assistant.
-6) Add the integration: Settings → Devices & Services → Add integration → "FanSync".
+The Marketplace is built into Home Assistant and is where community integrations are installed.
+
+1) In Home Assistant, go to **Settings → Marketplace**. The first time, accept the notice about community-made projects.
+2) Search for "FanSync" and open it.
+3) Select **Install**, check the version, and select **Install** again.
+4) The FanSync setup opens. If it does not, add it under Settings → Devices & services → Add integration → "FanSync".
+
+No restart is needed to install. After an **update**, Home Assistant raises a repair asking you to restart, and the new version runs once you have.
 
 ### Manual
 
 1) Copy `custom_components/fansync/` into your Home Assistant `config/custom_components/` directory.
 2) Restart Home Assistant.
-3) Add the integration: Settings → Devices & Services → Add integration → "FanSync".
+3) Add the integration: Settings → Devices & services → Add integration → "FanSync".
 
 ## Removal
 
-Delete the integration under Settings → Devices & Services → FanSync → ⋮ → **Delete**. Then remove the code: in HACS, remove FanSync from HACS → Integrations; for a manual install, delete `config/custom_components/fansync/`. Restart Home Assistant.
+Delete the integration under Settings → Devices & services → FanSync → ⋮ → **Delete**. Home Assistant then asks whether to uninstall it from the Marketplace as well; say yes. You can also start from the other end: **Settings → Marketplace**, open FanSync, ⋮ → **Uninstall**.
+
+For a manual install, delete `config/custom_components/fansync/` and restart Home Assistant.
 
 ## Configuration
 

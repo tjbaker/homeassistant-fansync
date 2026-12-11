@@ -25,12 +25,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
 
 
 def _lst_device_ok(device_id: str) -> str:
@@ -101,7 +97,7 @@ async def test_device_list_failure_logs_error(
         # Login succeeds but device list times out
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             raise TimeoutError("Device list timeout")
 
         mock_websocket.recv.side_effect = recv_generator()
@@ -140,7 +136,7 @@ async def test_json_parse_failure_logs_debug(
         # Login succeeds, then send invalid JSON
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("dev")
             yield "not valid json {{"  # Invalid JSON
             while True:
@@ -186,7 +182,7 @@ async def test_device_list_timeout_logging(
         # Login succeeds but device list times out
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             raise TimeoutError("Device list timeout")
 
         mock_websocket.recv.side_effect = recv_generator()

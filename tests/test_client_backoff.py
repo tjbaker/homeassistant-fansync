@@ -23,18 +23,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
 
 
 async def test_reconnect_on_timeout_and_logging(
@@ -61,15 +51,15 @@ async def test_reconnect_on_timeout_and_logging(
         def recv_generator() -> Generator[Any]:
             """Generator that triggers reconnect after 3 consecutive timeouts."""
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Trigger reconnect cycle (3 consecutive timeouts)
             yield TimeoutError("t")
             yield TimeoutError("t")
             yield TimeoutError("t")
             # Reconnect login response
             yield TimeoutError()  # no server greeting on reconnect
-            yield _login_ok()
+            yield login_ok()
             # Keep loop alive
             while True:
                 yield TimeoutError("timeout")
