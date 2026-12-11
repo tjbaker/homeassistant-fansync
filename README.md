@@ -44,6 +44,22 @@ Custom Home Assistant integration for Fanimation FanSync devices with cloud push
 - **Fallback Polling:** Configurable polling when push unavailable (default: 60s)
 
 
+## Supported Devices
+
+Any Fanimation ceiling fan that is set up in the **fanSync WiFi** app should work: the integration talks to the same cloud account the app uses, not to the fan directly. A fan controlled only over Bluetooth or by a handheld remote, with no WiFi receiver, is not reachable.
+
+Models the project has data on:
+
+| Model (as the cloud reports it) | How it is known | Notes |
+|---|---|---|
+| Kute 60 (`Kute60-FD6R1L5`) | Measured on hardware by the maintainer | Holds six speeds (20/35/50/65/80/100); see [The Speed Slider Jumps to a Different Value](#the-speed-slider-jumps-to-a-different-value) |
+| Spitfire V2 (`SpitfireV2-FD6R2L5`) | A user's logs | Continuous speed |
+| Corke 36 (`Corke36-FD6R1L5`) | A user's report | Light has five color temperatures (2700/3000/3500/4000/5000 K) |
+
+Other models are expected to work, because the fans share one protocol, but they behave differently in the details (which speeds they hold, what they report back). If yours is not listed, or misbehaves, please [open an issue](https://github.com/tjbaker/homeassistant-fansync/issues) with a diagnostics download so it can be added.
+
+What each fan gets depends on what it reports: a Light entity only when it has a light kit, color temperature only on tunable-white kits, direction only when the fan is reversible, and the Home Away switch and Error sensor only when the fan reports those registers.
+
 ## Installation
 
 ### HACS (Recommended)
@@ -91,6 +107,98 @@ Set via: Settings → Devices & Services → FanSync → Configure → Options.
 - Poll interval allowed range: 15–600 seconds (0 disables polling and relies on push)
 - **Fans with no light** is a per-fan selection, so in a multi-fan account you can hide the phantom Light on only the fans that lack one. The same setting is available per fan as the **Light installed** switch on the fan's device page. Changes apply immediately without a reload.
 - Timeout ranges: 5–120 seconds (HTTP and WebSocket)
+
+## Use Cases
+
+- **Comfort:** run a fan when a room gets warm, and stop it when the room cools or empties.
+- **Seasons:** reverse the fan in winter to push warm air down, and set it forward again in summer.
+- **Away:** stop every fan when the house is empty, using the fan's own Home Away mode.
+- **Light scenes:** include the fan's light, with brightness and color temperature, in scenes.
+- **Fault alerts:** get a notification when a fan reports a fault such as over temperature.
+
+## Automation Examples
+
+Replace the entity ids with your own; find them under **Settings → Devices & Services → FanSync**.
+
+Turn a fan on at half speed when the room passes 26 °C, and off below 23 °C:
+
+```yaml
+automation:
+  - alias: "Bedroom fan on when warm"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bedroom_temperature
+        above: 26
+    actions:
+      - action: fan.turn_on
+        target:
+          entity_id: fan.bedroom_fan
+        data:
+          percentage: 50
+
+  - alias: "Bedroom fan off when cool"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bedroom_temperature
+        below: 23
+    actions:
+      - action: fan.turn_off
+        target:
+          entity_id: fan.bedroom_fan
+```
+
+Some fans hold only a few speeds, so the fan may settle on a nearby value (for example 50 on a Kute 60 that was asked for 55).
+
+Reverse the fan for winter:
+
+```yaml
+automation:
+  - alias: "Fans reverse in winter"
+    triggers:
+      - trigger: time
+        at: "06:00:00"
+    conditions:
+      - condition: template
+        value_template: "{{ now().month in [11, 12, 1, 2, 3] }}"
+    actions:
+      - action: fan.set_direction
+        target:
+          entity_id: fan.living_room_fan
+        data:
+          direction: reverse
+```
+
+Stop a fan with its Home Away mode when everyone leaves. Turning the fan on again ends the mode:
+
+```yaml
+automation:
+  - alias: "Fan Home Away when nobody is home"
+    triggers:
+      - trigger: state
+        entity_id: zone.home
+        to: "0"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.living_room_fan_home_away
+```
+
+Notify when a fan reports a fault. The Error sensor reads `none` when there is no fault:
+
+```yaml
+automation:
+  - alias: "Fan fault alert"
+    triggers:
+      - trigger: state
+        entity_id: sensor.living_room_fan_error
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.state not in ['none', 'unknown', 'unavailable'] }}"
+    actions:
+      - action: notify.notify
+        data:
+          message: "Living room fan reports: {{ trigger.to_state.state }}"
+```
 
 ## Reauthentication
 

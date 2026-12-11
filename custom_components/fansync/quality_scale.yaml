@@ -161,16 +161,16 @@ rules:
     comment: README explains push-first updates with fallback polling and configurable intervals
   
   docs-examples:
-    status: in_progress
-    comment: Need to add automation examples (e.g., turn on fan when temperature exceeds threshold)
+    status: done
+    comment: README "Automation Examples" covers temperature, seasonal direction, Home Away and fault alerts
   
   docs-known-limitations:
     status: done
     comment: Troubleshooting section documents known limitations and network requirements
   
   docs-supported-devices:
-    status: in_progress
-    comment: Need to add list of compatible Fanimation fan models
+    status: done
+    comment: README "Supported Devices" lists the models the project has data on and how each is known
   
   docs-supported-functions:
     status: done
@@ -181,8 +181,8 @@ rules:
     comment: Extensive troubleshooting guide with diagnostics, common issues, and network debugging
   
   docs-use-cases:
-    status: in_progress
-    comment: Need to add use case examples illustrating integration scenarios
+    status: done
+    comment: README "Use Cases" section
   
   dynamic-devices:
     status: done
@@ -217,8 +217,8 @@ rules:
     comment: Options flow allows reconfiguring timeouts and fallback polling interval
   
   repair-issues:
-    status: in_progress
-    comment: No repair flows implemented; could add for auth failures or connection issues
+    status: exempt
+    comment: The one condition a user can fix, a rejected login, uses the reauthentication flow; a cloud outage is not user-fixable
   
   stale-devices:
     status: in_progress
