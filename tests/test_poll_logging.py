@@ -53,3 +53,30 @@ async def test_poll_logs_mismatch_single_device(
     assert any("poll sync start" in m for m in msgs)
     assert any("poll mismatch d=dev" in m for m in msgs)
     assert any("poll sync done devices=1" in m for m in msgs)
+
+
+async def test_first_poll_records_no_mismatch(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient, mock_config_entry: MockConfigEntry
+) -> None:
+    """The first read of a device has nothing to disagree with.
+
+    Comparing it to an empty status listed every register as a mismatch in a
+    diagnostics download taken in the first minute after setup.
+    """
+    mock_config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = mock_config_entry.runtime_data["coordinator"]
+
+    diag = coordinator.diagnostics_data()
+    assert diag["last_poll_mismatch_keys"] == {}
+    assert [entry["mismatch_keys"] for entry in diag["last_poll_mismatch_history"]] == [{}]
+
+    # A later poll that does differ is still recorded.
+    patch_client.status = {**patch_client.status, "H02": 77}
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.diagnostics_data()["last_poll_mismatch_keys"] == {
+        patch_client.device_id: ["H02"]
+    }

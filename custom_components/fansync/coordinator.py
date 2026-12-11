@@ -530,7 +530,12 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
         mismatch: dict[str, list[str]] = {}
         if isinstance(current, dict):
             for did, status in statuses.items():
-                prev = current.get(did, {})
+                # A device read for the first time has nothing to disagree
+                # with; comparing it to an empty status reported every
+                # register as a mismatch on the first poll after setup.
+                if did not in current:
+                    continue
+                prev = current[did]
                 if isinstance(prev, dict) and isinstance(status, dict) and prev != status:
                     changed = _changed_keys(prev, status)
                     mismatch[did] = changed
