@@ -19,11 +19,13 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.const import DOMAIN
 from custom_components.fansync.diagnostics import async_get_config_entry_diagnostics
 from custom_components.fansync.metrics import ConnectionMetrics
+from tests.fakes import FakeFanSyncClient
 from tests.helpers import mock_http_client
 
 
@@ -111,28 +113,30 @@ async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
     coordinator.update_interval = None
     coordinator.last_update_success = True
     coordinator.last_exception = None
-    coordinator._last_update_start_utc = "2026-02-05T00:00:00+00:00"
-    coordinator._last_update_end_utc = "2026-02-05T00:00:01+00:00"
-    coordinator._last_update_trigger = "manual"
-    coordinator._last_update_timeout_devices = []
-    coordinator._last_update_device_count = 1
-    coordinator._last_update_success_utc = "2026-02-05T00:00:01+00:00"
-    coordinator._last_update_duration_ms = 123.4
-    coordinator._last_poll_mismatch_keys = {"test_device_123": ["H00"]}
-    coordinator._last_poll_mismatch_history = [
-        {
-            "timestamp_utc": "2026-02-05T00:00:01+00:00",
-            "device_count": 1,
-            "mismatch_keys": {"test_device_123": ["H00"]},
-        }
-    ]
-    coordinator._status_history = [
-        {
-            "timestamp_utc": "2026-02-05T00:00:01+00:00",
-            "device_count": 1,
-            "summary": {"test_device_123": {"fan": {"power": 1}, "light": {"power": 0}}},
-        }
-    ]
+    coordinator.diagnostics_data.return_value = {
+        "last_update_start_utc": "2026-02-05T00:00:00+00:00",
+        "last_update_end_utc": "2026-02-05T00:00:01+00:00",
+        "last_update_trigger": "manual",
+        "last_update_timeout_devices": [],
+        "last_update_device_count": 1,
+        "last_update_success_utc": "2026-02-05T00:00:01+00:00",
+        "last_update_duration_ms": 123.4,
+        "last_poll_mismatch_keys": {"test_device_123": ["H00"]},
+        "last_poll_mismatch_history": [
+            {
+                "timestamp_utc": "2026-02-05T00:00:01+00:00",
+                "device_count": 1,
+                "mismatch_keys": {"test_device_123": ["H00"]},
+            }
+        ],
+        "status_history": [
+            {
+                "timestamp_utc": "2026-02-05T00:00:01+00:00",
+                "device_count": 1,
+                "summary": {"test_device_123": {"fan": {"power": 1}, "light": {"power": 0}}},
+            }
+        ],
+    }
     coordinator.data = {"test_device_123": {"H00": 1, "H02": 50}}
 
     # Set up entry.runtime_data
@@ -652,3 +656,31 @@ async def test_client_diagnostics_extended_fields(hass: HomeAssistant) -> None:
 
     for future in client._pending_requests.values():
         future.cancel()
+
+
+async def test_diagnostics_include_real_coordinator_polling_data(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient
+) -> None:
+    """A real coordinator's polling history reaches the diagnostics download."""
+    entry = MockConfigEntry(
+        domain="fansync",
+        title="FanSync",
+        data={"email": "u@e.com", "password": "p", "verify_ssl": True},
+        unique_id="diag-real-coordinator",
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+
+    coordinator = diagnostics["coordinator"]
+    assert coordinator["last_update_success"] is True
+    assert coordinator["last_exception"] is None
+    assert coordinator["last_update_device_count"] == 1
+    assert coordinator["last_update_trigger"] is not None
+    assert coordinator["last_update_success_utc"] is not None
+    assert coordinator["last_update_timeout_devices"] == []
+    assert coordinator["status_history"]
+    assert coordinator["observed_values"]["test-device"]["H02"] == [41]
+    assert coordinator["device_count"] == 1
