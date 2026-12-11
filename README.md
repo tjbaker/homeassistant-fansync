@@ -54,6 +54,7 @@ Models the project has data on:
 | Kute 60 (`Kute60-FD6R1L5`) | Measured on hardware by the maintainer | Holds six speeds (20/35/50/65/80/100); see [The Speed Slider Jumps to a Different Value](#the-speed-slider-jumps-to-a-different-value) |
 | Spitfire V2 (`SpitfireV2-FD6R2L5`) | A user's logs | Continuous speed |
 | Corke 36 (`Corke36-FD6R1L5`) | A user's report | Light has five color temperatures (2700/3000/3500/4000/5000 K) |
+| TorchAire 64 (`TorchAire64-FD6R1LD5`) | Measured on hardware with the device probe by a user | Up light and down light; holds six speeds (20/35/50/65/80/100) like the Kute 60; light has five color temperatures (2700/3000/3500/4000/5000 K) |
 
 Other models are expected to work, because the fans share one protocol, but they behave differently in the details (which speeds they hold, what they report back). If yours is not listed, or misbehaves, please [open an issue](https://github.com/tjbaker/homeassistant-fansync/issues) with a diagnostics download so it can be added.
 

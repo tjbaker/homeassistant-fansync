@@ -292,9 +292,9 @@ def resolve_light_color_temp_presets(
     the key is not sufficient. The receiver code in the model name selects the
     preset list (Fanimation's information model; codes 0 to 2 have none), then
     the Corke prefix, but the current H04 value must still be one of those
-    presets. Unknown models
-    use the original three-preset behavior only when H04 is one of the known
-    three-preset values; otherwise the light remains brightness-only.
+    presets. Unknown models use the original three-preset behavior only when
+    H04 is one of the known three-preset values; otherwise the light remains
+    brightness-only.
     """
     current = normalize_color_temp_kelvin(status.get(KEY_LIGHT_COLOR_TEMP))
     if current is None:
