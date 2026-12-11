@@ -16,8 +16,11 @@ Fanimation's information model gives the up light its own power (H09) and
 brightness (H0A) registers while both lights share color temperature (H04).
 """
 
+from unittest.mock import patch
+
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -162,6 +165,127 @@ async def test_color_temp_is_shared_between_lights(
     await hass.async_block_till_done()
 
     assert hass.states.get(down_id).attributes["color_temp_kelvin"] == 2700
+
+
+BOTH_OFF_STATUS = {**DUAL_LIGHT_STATUS, "H0B": 0, "H09": 0, "H04": 3000}
+LIGHT_REGISTERS = [("light", "H0B", "H0C"), ("up_light", "H09", "H0A")]
+
+
+class ColorNeedsLitLight(FakeFanSyncClient):
+    """A fan that takes a color only while a light is on, as a TorchAire64 does (issue #327)."""
+
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
+        lit = self.status.get("H0B") == 1 or self.status.get("H09") == 1
+        self.status.update({k: v for k, v in data.items() if k != "H04" or lit})
+
+
+@pytest.mark.parametrize(("suffix", "power", "brightness"), LIGHT_REGISTERS)
+async def test_turn_on_with_color_sends_the_color_as_a_second_write(
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    suffix: str,
+    power: str,
+    brightness: str,
+) -> None:
+    mock_client.profile = {"esh": {"model": "TorchAire64-FD6R1LD5"}}
+    mock_client.status = dict(BOTH_OFF_STATUS)
+    await _setup(hass)
+    writes = _record_writes(mock_client)
+    entity_id = _entity_id(hass, suffix)
+    assert entity_id is not None
+
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": entity_id, "color_temp_kelvin": 5000}, blocking=True
+    )
+    assert writes == [{power: 1}, {"H04": 5000}]
+
+    await hass.services.async_call("light", "turn_off", {"entity_id": entity_id}, blocking=True)
+    writes.clear()
+    await hass.services.async_call(
+        "light",
+        "turn_on",
+        {"entity_id": entity_id, "brightness": 255, "color_temp_kelvin": 4000},
+        blocking=True,
+    )
+    assert writes == [{brightness: 100, power: 1}, {"H04": 4000}]
+
+
+@pytest.mark.parametrize(("suffix", "power", "brightness"), LIGHT_REGISTERS)
+async def test_lit_light_takes_brightness_and_color_in_one_write(
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    suffix: str,
+    power: str,
+    brightness: str,
+) -> None:
+    mock_client.profile = {"esh": {"model": "TorchAire64-FD6R1LD5"}}
+    mock_client.status = {**BOTH_OFF_STATUS, power: 1}
+    await _setup(hass)
+    writes = _record_writes(mock_client)
+    entity_id = _entity_id(hass, suffix)
+    assert entity_id is not None
+
+    await hass.services.async_call(
+        "light",
+        "turn_on",
+        {"entity_id": entity_id, "brightness": 255, "color_temp_kelvin": 5000},
+        blocking=True,
+    )
+    assert writes == [{brightness: 100, "H04": 5000}]
+
+
+@pytest.mark.parametrize(("suffix", "power", "brightness"), LIGHT_REGISTERS)
+async def test_turn_on_with_color_reaches_a_fan_that_drops_color_while_off(
+    hass: HomeAssistant, suffix: str, power: str, brightness: str
+) -> None:
+    client = ColorNeedsLitLight()
+    client.profile = {"esh": {"model": "TorchAire64-FD6R1LD5"}}
+    client.status = dict(BOTH_OFF_STATUS)
+    with patch("custom_components.fansync.FanSyncClient", return_value=client):
+        await _setup(hass)
+        entity_id = _entity_id(hass, suffix)
+        assert entity_id is not None
+
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": entity_id, "color_temp_kelvin": 5000}, blocking=True
+        )
+        await hass.async_block_till_done()
+
+    assert client.status[power] == 1
+    assert client.status["H04"] == 5000
+    assert hass.states.get(entity_id).state == "on"
+    assert hass.states.get(entity_id).attributes["color_temp_kelvin"] == 5000
+
+
+async def test_failed_color_write_after_turn_on_raises_and_follows_the_fan(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
+) -> None:
+    mock_client.profile = {"esh": {"model": "TorchAire64-FD6R1LD5"}}
+    mock_client.status = dict(BOTH_OFF_STATUS)
+    await _setup(hass)
+    entity_id = _entity_id(hass, "light")
+    assert entity_id is not None
+    applied = mock_client.async_set
+
+    async def _color_times_out(data: dict[str, int], *, device_id: str | None = None) -> None:
+        if "H04" in data:
+            raise TimeoutError
+        await applied(data, device_id=device_id)
+
+    mock_client.async_set = _color_times_out
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "light", "turn_on", {"entity_id": entity_id, "color_temp_kelvin": 5000}, blocking=True
+        )
+    # The turn-on did go out, and the fan reports it.
+    mock_client.push_status(DEVICE_ID, dict(mock_client.status))
+    await hass.async_block_till_done()
+
+    assert hass.states.get(entity_id).state == "on"
+    assert hass.states.get(entity_id).attributes["color_temp_kelvin"] == 3000
 
 
 async def test_lightless_option_removes_both_lights(
