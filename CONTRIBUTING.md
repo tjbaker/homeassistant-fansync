@@ -164,8 +164,8 @@ Fans do not agree about the same write. One model reports a bare power-off and a
 
 ```bash
 make probe                                  # fan matrix, about ten minutes
-make probe ARGS='--lights'                  # light matrix (L1 to L7), about five minutes
-make probe ARGS='--up-light'                # up light matrix (U1 to U5), fans with two lights
+make probe ARGS='--lights'                  # light matrix (L1 to L13), about fifteen minutes
+make probe ARGS='--up-light'                # up light matrix (U1 to U11), fans with two lights
 make probe ARGS='--list'                    # show the cases without touching anything
 make probe ARGS='--cases 1,5,L3 --out probe-report.md'  # selected cases, save the report
 ```
@@ -174,6 +174,8 @@ make probe ARGS='--cases 1,5,L3 --out probe-report.md'  # selected cases, save t
 
 - It switches the fan on and off and changes speed and direction. Someone has to be in the room to answer its questions.
 - The light cases run only with `--lights` (or by name, `--cases L6,L7`) and never touch the fan motor. They switch the light, check whether a brightness or color write turns it on, and sweep brightness and color temperature to find the values the fixture holds. On a fan with no light kit, answer `?` to the questions; the acknowledgements and reports are still recorded.
+- The last six cases of each light group (L8 to L13, U6 to U11) send the combined writes the integration sends, three times each: brightness with color, and a turn-on carrying a brightness, a color or both. The final two split the turn-on with a color into two writes, the color sent at once and the color held until the light reports on. Each is a short sequence that sets a baseline first; only its last row is the measurement and the only one you are asked about. On a fan with two lights the other light is switched off first, because both share the color register.
+- The report's **Registers** column says for each register written whether the fan `held` the value, left it `unchanged` (the write was not taken) or it `became` another value (rounding), judged from the fan's own reports. Writes that were not taken are listed again under the table.
 - Nothing else may control the fan while it runs. Stop the dev container (`make docker-down`) when the script asks, or disable the FanSync integration in your own Home Assistant, and leave the app and remote alone.
 - It does not need Docker or Home Assistant. On any computer with git, make and Python 3.14: clone the repository, run `make venv install`, then `make probe`. The bug report template asks for a probe report in the same way.
 - Credentials come from `FANSYNC_EMAIL` / `FANSYNC_PASSWORD`, else from the running dev container's config entry, else from a prompt. They are never printed.
