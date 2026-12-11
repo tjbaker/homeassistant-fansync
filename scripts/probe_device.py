@@ -24,10 +24,16 @@ It WILL switch the fan on and off and change its speed and direction for several
 minutes, then restore the state it found. Nothing else should control the fan
 meanwhile: stop Home Assistant (`make docker-down`) and leave the app alone.
 
-The light has its own group of cases (L1 to L7), run only when asked for. They
+The light has its own group of cases (L1 to L13), run only when asked for. They
 switch the light, sweep its brightness and color temperature, and leave the fan
-motor alone. A fan with two lights has a third group (U1 to U5) for the up light,
+motor alone. A fan with two lights has a third group (U1 to U11) for the up light,
 which has its own power and brightness registers and shares the color register.
+
+The last cases of each light group send the combined writes the integration
+sends, three times each, and then two writes back to back (a turn-on with the
+color right behind it, and with the color held until the light reports on). The
+report says for every register written whether the fan held it, kept its old
+value or settled on another one, and lists the writes it did not take.
 
     venv/bin/python scripts/probe_device.py            # fan matrix
     venv/bin/python scripts/probe_device.py --lights   # light matrix
@@ -74,9 +80,26 @@ BRIGHTNESS_SWEEP = (1, 10, 25, 50, 75, 100)
 COLOR_SWEEP = (2700, 3000, 3500, 4000, 5000, 6500)
 # Values every measured light holds exactly, so a difference in the report is the
 # write being dropped and not a value being rounded: 60 was once read as "lost"
-# on a light that rounds it to 50.
+# on a light that rounds it to 50. The colors are the two furthest apart that
+# every tunable fixture has, so the person watching cannot miss the change.
 BRIGHT, DIM = 100, 50
-WARM, COOL = 3000, 4000
+WARM, COOL = 3000, 5000
+# A combined write is judged on whether it works every time.
+COMBINED_REPEAT = 3
+
+
+@dataclass(frozen=True)
+class Chain:
+    """Two writes in one step, the second sent by the script with no prompt between.
+
+    With `on_report` the second is held until the fan reports the first, which is
+    what an integration that splits a write would do, and is not sent at all if
+    that report never comes. Otherwise it follows at once.
+    """
+
+    first: dict[str, int]
+    second: dict[str, int]
+    on_report: bool = False
 
 
 def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: str) -> tuple:
@@ -84,7 +107,12 @@ def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: 
 
     Each sequence first sets a baseline that differs from the target, one register
     at a time (measured to work), and then sends the combined write as its last
-    step. Only that last row is the measurement.
+    step. Only that last row is the measurement, and only it is asked about: the
+    fan's own report vouches for the baseline.
+
+    The last two cases split the write a light was measured to drop the color
+    from (a turn-on with a color) into the two writes an integration could send
+    in its place.
     """
     on = f"{name} on"
     return (
@@ -94,8 +122,9 @@ def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: 
             on,
             ({brightness: BRIGHT}, {COLOR: WARM}, {brightness: DIM, COLOR: COOL}),
             "dimmer",
+            COMBINED_REPEAT,
             reset_between=False,
-            asks=("brightness", "color", "dimmer"),
+            asks=("none", "none", "dimmer"),
             why="last step: does a write of both apply both?",
         ),
         Case(
@@ -104,8 +133,9 @@ def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: 
             on,
             ({brightness: BRIGHT}, {power: 0}, {power: 1, brightness: DIM}),
             "dimmer",
+            COMBINED_REPEAT,
             reset_between=False,
-            asks=("brightness", "stayed_on", "dimmer"),
+            asks=("none", "none", "dimmer"),
             why="last step: does a turn-on carry a brightness?",
         ),
         Case(
@@ -114,8 +144,9 @@ def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: 
             on,
             ({COLOR: WARM}, {power: 0}, {power: 1, COLOR: COOL}),
             "recolored",
+            COMBINED_REPEAT,
             reset_between=False,
-            asks=("color", "stayed_on", "recolored"),
+            asks=("none", "none", "recolored"),
             why="last step: does a turn-on carry a color?",
         ),
         Case(
@@ -129,9 +160,32 @@ def _combined_cases(prefix: str, first: int, power: str, brightness: str, name: 
                 {power: 1, brightness: DIM, COLOR: COOL},
             ),
             "dimmer",
+            COMBINED_REPEAT,
             reset_between=False,
-            asks=("brightness", "color", "stayed_on", "dimmer"),
+            asks=("none", "none", "none", "dimmer"),
             why="last step: does a turn-on carry both?",
+        ),
+        Case(
+            f"{prefix}{first + 4}",
+            f"{name}: on, then color at once",
+            on,
+            ({COLOR: WARM}, {power: 0}, Chain({power: 1}, {COLOR: COOL})),
+            "recolored",
+            COMBINED_REPEAT,
+            reset_between=False,
+            asks=("none", "none", "recolored"),
+            why="last step: does a color sent right behind a turn-on apply?",
+        ),
+        Case(
+            f"{prefix}{first + 5}",
+            f"{name}: on, then color on report",
+            on,
+            ({COLOR: WARM}, {power: 0}, Chain({power: 1}, {COLOR: COOL}, on_report=True)),
+            "recolored",
+            COMBINED_REPEAT,
+            reset_between=False,
+            asks=("none", "none", "recolored"),
+            why="last step: does a color sent once the light reports on apply?",
         ),
     )
 
@@ -143,7 +197,7 @@ class Case:
     label: str  # "1".."10" for the fan, "L1".. for the light, "U1".. for the up light
     title: str
     start: str  # "running", "off", "light on", "light off", "up light on" or "up light off"
-    payloads: tuple[dict[str, int | str], ...]
+    payloads: tuple[dict[str, int | str] | Chain, ...]
     ask: str  # a key of QUESTIONS, or "none"
     repeat: int = 1
     reset_between: bool = True
@@ -309,6 +363,9 @@ class Outcome:
     acks: list[str] = field(default_factory=list)
     pushes: list[tuple[float, dict[str, Any]]] = field(default_factory=list)
     after: dict[str, Any] = field(default_factory=dict)
+    # For a Chain: the second write's acks and when it went out, None if it never did.
+    then_acks: list[str] = field(default_factory=list)
+    then_at: float | None = None
 
 
 @dataclass
@@ -320,6 +377,9 @@ class Row:
     outcome: Outcome
     observed: str
     ask: str = "none"
+    # What the fan last reported for each register before this step's write.
+    before: dict[str, Any] = field(default_factory=dict)
+    chain: Chain | None = None
 
 
 class Session:
@@ -332,6 +392,8 @@ class Session:
         # Last value this script wrote per register. The cloud's state cannot stand in
         # for it: that is exactly what goes stale when a write is not reported.
         self.written: dict[str, int] = {}
+        # Last value the fan itself reported per register, from its pushes.
+        self.reported: dict[str, Any] = {}
         # Findings that do not fit a table row, such as a report contradicting the fan.
         self.notes: list[str] = []
 
@@ -360,8 +422,11 @@ class Session:
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             frame = await self._recv(deadline - time.monotonic())
-            if frame is not None and frame.get("id") == request_id:
+            if frame is None:
+                continue
+            if frame.get("id") == request_id:
                 return frame
+            self.reported.update(self._push_status(frame) or {})
         raise TimeoutError(f"no response to {request}")
 
     async def get(self) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -374,9 +439,7 @@ class Session:
             profile if isinstance(profile, dict) else {},
         )
 
-    async def set_and_listen(self, payload: dict[str, int], listen: float) -> Outcome:
-        """Send one `set`, record every ack and push for `listen` seconds, then read back."""
-        outcome = Outcome()
+    async def _send_set(self, payload: dict[str, int]) -> int:
         request_id = self._next_id
         self._next_id += 1
         self.written.update(payload)
@@ -385,15 +448,41 @@ class Session:
                 {"id": request_id, "request": "set", "device": self._device, "data": payload}
             )
         )
+        return request_id
+
+    async def set_and_listen(
+        self, payload: dict[str, int], listen: float, chain: Chain | None = None
+    ) -> Outcome:
+        """Send one `set`, record every ack and push for `listen` seconds, then read back.
+
+        With a `chain` (whose first write is `payload`) the second write follows at
+        once, or when a push carries every value of the first. The window then runs
+        `listen` seconds from the second write. Push times count from the first.
+        """
+        outcome = Outcome()
+        first_id = await self._send_set(payload)
         start = time.monotonic()
-        while (remaining := listen - (time.monotonic() - start)) > 0:
+        deadline = start + listen
+        second_id: int | None = None
+        if chain is not None and not chain.on_report:
+            second_id = await self._send_set(chain.second)
+            outcome.then_at = 0.0
+        while (remaining := deadline - time.monotonic()) > 0:
             frame = await self._recv(remaining)
             if frame is None:
                 break
-            if frame.get("id") == request_id:
+            if frame.get("id") == first_id:
                 outcome.acks.append(str(frame.get("status", "?")))
+            elif second_id is not None and frame.get("id") == second_id:
+                outcome.then_acks.append(str(frame.get("status", "?")))
             elif (status := self._push_status(frame)) is not None:
+                self.reported.update(status)
                 outcome.pushes.append((time.monotonic() - start, status))
+                held = all(status.get(k) == v for k, v in payload.items())
+                if chain is not None and second_id is None and held:
+                    second_id = await self._send_set(chain.second)
+                    outcome.then_at = time.monotonic() - start
+                    deadline = time.monotonic() + listen
         outcome.after = (await self.get())[0]
         return outcome
 
@@ -528,6 +617,14 @@ async def _ensure_light(
     probed for what it acknowledges and reports.
     """
     power, brightness, name = LIGHTS[group]
+    # The two lights of a dual-light fan share the color register, so the other one
+    # is switched off first: a write must not be judged with it lit in one run and
+    # dark in the next.
+    current = (await session.get())[0]
+    for other, (other_power, _, other_name) in LIGHTS.items():
+        if other != group and current.get(other_power) == 1:
+            print(f"    switching the {other_name} off for this test")
+            await session.set_and_listen({other_power: 0}, settle)
     on = want.endswith(" on")
     doing = "on" if on else "off"
     write = {power: 1 if on else 0}
@@ -573,10 +670,21 @@ QUESTIONS = {
     "uplight": "Is the up light on now?",
     "brightness": "Did the brightness visibly change?",
     "color": "Did the color of the light visibly change?",
-    "stayed_on": "Is that light still on?",
     "dimmer": "Is that light on, and clearly dimmer than it was at full brightness?",
-    "recolored": "Is that light on, and a different color than before it was switched off?",
+    "recolored": "Is that light on, and clearly whiter (cooler) than before it went off?",
 }
+
+
+def _sent(payload: dict[str, int | str] | dict[str, int] | Chain, then_at: float | None) -> str:
+    """One step's write as Markdown. `then_at` places a chain's second write."""
+    if not isinstance(payload, Chain):
+        return f"`{json.dumps(payload)}`"
+    first, second = f"`{json.dumps(payload.first)}`", f"`{json.dumps(payload.second)}`"
+    if not payload.on_report:
+        return f"{first} then {second} at once"
+    if then_at is None:
+        return f"{first}; {second} NOT sent, the first was never reported"
+    return f"{first} then {second} on its report, {then_at:.1f} s"
 
 
 async def _run_case(
@@ -608,17 +716,26 @@ async def _run_case(
                 print("    SKIPPED: the start state was not reached")
                 rows.append(Row(case, step, start, {}, Outcome(after=status), "skipped"))
                 continue
-            payload = _resolve(template, args.speed, status, session.written)
+            chain = template if isinstance(template, Chain) else None
+            if isinstance(template, Chain):
+                payload = dict(template.first)
+            else:
+                payload = _resolve(template, args.speed, status, session.written)
             quick = case.ask == "none" or case.group in LIGHTS  # nothing has to spin up
             listen = min(args.listen, 6.0) if quick else args.listen
-            outcome = await session.set_and_listen(payload, listen)
+            before = {**status, **session.reported}
+            outcome = await session.set_and_listen(payload, listen, chain)
+            if chain is not None and outcome.then_at is not None:
+                payload |= chain.second
             times = ", ".join(f"{t:.1f}s" for t, _ in outcome.pushes)
             push = f"push at {times}" if outcome.pushes else "NO push"
-            print(f"    set {json.dumps(payload)}: acks={outcome.acks} {push}")
+            acks = f"acks={outcome.acks}" + (f" then {outcome.then_acks}" if chain else "")
+            print(f"    set {_sent(chain or payload, outcome.then_at)}: {acks} {push}")
             print(f"    cloud now: {_brief(outcome.after, case.group)}")
+            print(f"    registers: {_fates(payload, before, outcome)}")
             question = case.question(index)
             observed = await _ask(QUESTIONS[question], args.ask) if question in QUESTIONS else "n/a"
-            rows.append(Row(case, step, start, payload, outcome, observed, question))
+            rows.append(Row(case, step, start, payload, outcome, observed, question, before, chain))
             status = outcome.after
 
 
@@ -672,6 +789,58 @@ def _reported(payload: dict[str, int], outcome: Outcome) -> str:
     return "yes" if not differing else f"yes, as `{' '.join(differing)}`"
 
 
+def _listed(payload: dict[str, int | str] | Chain) -> str:
+    """One step's write for --list."""
+    if not isinstance(payload, Chain):
+        return json.dumps(payload)
+    when = "once it is reported" if payload.on_report else "at once"
+    return f"{json.dumps(payload.first)} then {json.dumps(payload.second)} {when}"
+
+
+def _last_reported(outcome: Outcome, key: str) -> Any:
+    """The newest value the fan pushed for `key` in answer to a write, None if it never did."""
+    for _, status in reversed(outcome.pushes):
+        if key in status:
+            return status[key]
+    return None
+
+
+def _fates(payload: dict[str, int], before: dict[str, Any], outcome: Outcome) -> str:
+    """Say per written register what the fan reported doing with it.
+
+    `held` is the value sent. `unchanged` is the value it reported before the write,
+    so the write was not taken. `became` is a third value, which is rounding. The
+    fan's report is the evidence here, never the cloud's stored state, which is
+    stale whenever a write went unreported.
+    """
+    fates: list[str] = []
+    for key, sent in payload.items():
+        got = _last_reported(outcome, key)
+        if got is None:
+            fates.append(f"`{key}` not reported")
+        elif got == sent:
+            fates.append(f"`{key}` held")
+        elif got == before.get(key):
+            fates.append(f"`{key}` **unchanged** at {got}")
+        else:
+            fates.append(f"`{key}` became {got}")
+    return ", ".join(fates)
+
+
+def _not_taken(rows: list[Row]) -> list[str]:
+    """One line per write the fan answered with the value it already had."""
+    lines: list[str] = []
+    for row in rows:
+        if row.observed == "skipped":
+            continue
+        fates = _fates(row.payload, row.before, row.outcome)
+        kept = [part for part in fates.split(", ") if "**unchanged**" in part]
+        if kept:
+            sent = _sent(row.chain or row.payload, row.outcome.then_at)
+            lines.append(f"- {row.step} {sent}: {', '.join(kept).replace('**', '')}")
+    return lines
+
+
 def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
     model = info["esh"].get("model", "unknown model")
     firmware = info["module"].get("firmware_version", "unknown")
@@ -683,7 +852,6 @@ def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
         "uplight": "up light on",
         "brightness": "brightness changed",
         "color": "color changed",
-        "stayed_on": "still on",
         "dimmer": "on and dimmer",
         "recolored": "on and recolored",
     }
@@ -693,10 +861,14 @@ def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
         f"Run {datetime.now(UTC):%Y-%m-%d %H:%M} UTC with `scripts/probe_device.py`. "
         "**Reported** is judged from the fan's own pushes: `yes` when the last push carries "
         "every value sent, `yes, as ...` when it reports something else, `no` when no push "
-        "arrived. **Cloud after** is a `get` once the listening window closed.",
+        "arrived. **Registers** compares each value the fan reported with the value sent and "
+        "with what it reported before the write: `held`, `unchanged` (the write was not "
+        "taken) or `became` another value (rounding). **Cloud after** is a `get` once the "
+        "listening window closed.",
         "",
-        "| # | Case | Start | Payload | Acks | Push at | Reported | Cloud after | Fan (observed) |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| # | Case | Start | Payload | Acks | Push at | Reported | Registers | Cloud after "
+        "| Fan (observed) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for row in rows:
         out = row.outcome
@@ -705,16 +877,27 @@ def _report(rows: list[Row], info: dict[str, Any], notes: list[str]) -> str:
         if row.observed == "skipped":
             lines.append(
                 f"| {row.step} | {row.case.title} | {begin} | skipped: start state not reached "
-                f"| | | | `{cloud}` | |"
+                f"| | | | | `{cloud}` | |"
             )
             continue
         push = ", ".join(f"{t:.1f} s" for t, _ in out.pushes) or "none"
         fan = "n/a" if row.observed == "n/a" else f"{asked[row.ask]}: {row.observed}"
+        acks = ", ".join(out.acks) or "none"
+        if row.chain is not None and out.then_at is not None:
+            acks += f"; then {', '.join(out.then_acks) or 'none'}"
         lines.append(
             f"| {row.step} | {row.case.title} | {begin} "
-            f"| `{json.dumps(row.payload)}` | {', '.join(out.acks) or 'none'} | {push} "
-            f"| {_reported(row.payload, out)} | `{cloud}` | {fan} |"
+            f"| {_sent(row.chain or row.payload, out.then_at)} | {acks} | {push} "
+            f"| {_reported(row.payload, out)} | {_fates(row.payload, row.before, out)} "
+            f"| `{cloud}` | {fan} |"
         )
+    if not_taken := _not_taken(rows):
+        lines += [
+            "",
+            "**Writes the fan did not take** (it reported the value it already had):",
+            "",
+            *not_taken,
+        ]
     if notes:
         lines += [
             "",
@@ -897,9 +1080,9 @@ def main() -> int:
             # A combined-write sequence ends in its measurement, so the last payload
             # is always shown.
             shown = case.payloads if len(case.payloads) <= 4 else case.payloads[:3]
-            payloads = ", ".join(json.dumps(p) for p in shown)
+            payloads = ", ".join(_listed(p) for p in shown)
             more = f" ... ({len(case.payloads)} payloads)" if len(case.payloads) > 4 else ""
-            head = f"{case.label:>3}. {case.title:<34} from {case.start:<12} x{case.repeat}"
+            head = f"{case.label:>3}. {case.title:<35} from {case.start:<12} x{case.repeat}"
             print(f"{head}  {payloads}{more}")
         return 0
     try:
