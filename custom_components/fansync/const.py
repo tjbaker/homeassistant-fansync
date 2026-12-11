@@ -297,3 +297,12 @@ def resolve_lightless_devices(options: Mapping[str, object], device_ids: Iterabl
     if options.get(OPTION_DISABLE_LIGHT):
         return {d for d in device_ids if d}
     return set()
+
+
+def entity_unique_id(device_id: str, kind: str) -> str:
+    """Return the unique id of one of a device's entities.
+
+    The registry keeps these for good: changing the format orphans every
+    entity a user has already renamed or put on a dashboard.
+    """
+    return f"{DOMAIN}_{device_id}_{kind}"

@@ -25,13 +25,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .client import FanSyncClient
 from .const import (
     CONFIRM_INITIAL_DELAY_SEC,  # noqa: F401  retained as a patch seam for tests
-    DOMAIN,
     KEY_DIRECTION,
     KEY_POWER,
     KEY_PRESET,
     KEY_SPEED,
     PRESET_MODES,
     clamp_percentage,
+    entity_unique_id,
 )
 from .coordinator import FanSyncCoordinator
 from .device_utils import cloud_no_direction_devices
@@ -59,14 +59,10 @@ async def async_setup_entry(
     # Devices the cloud marks as not reversible (properties.hideFanDirection,
     # see issue #228) do not get a direction control.
     no_direction = cloud_no_direction_devices(client, device_ids)
-    entities: list[FanSyncFan] = []
-    for did in device_ids:
-        if not did:
-            continue
-        entities.append(
-            FanSyncFan(coordinator, client, did, supports_direction=did not in no_direction)
-        )
-    async_add_entities(entities)
+    async_add_entities(
+        FanSyncFan(coordinator, client, did, supports_direction=did not in no_direction)
+        for did in device_ids
+    )
 
 
 BASE_FEATURES = (
@@ -93,7 +89,7 @@ class FanSyncFan(FanSyncOptimisticEntity, FanEntity):
         supports_direction: bool = True,
     ):
         super().__init__(coordinator, client, device_id)
-        self._attr_unique_id = f"{DOMAIN}_{self._device_id}_fan"
+        self._attr_unique_id = entity_unique_id(self._device_id, "fan")
         self._supports_direction = supports_direction
         if not supports_direction:
             self._attr_supported_features = BASE_FEATURES

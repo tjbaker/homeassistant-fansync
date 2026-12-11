@@ -29,7 +29,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .client import FanSyncClient
-from .const import DOMAIN, KEY_ERROR, coerce_status_int, error_state
+from .const import KEY_ERROR, coerce_status_int, entity_unique_id, error_state
 from .coordinator import FanSyncCoordinator
 from .device_utils import create_device_info
 from .entity import add_entities_when_reported
@@ -45,7 +45,7 @@ async def async_setup_entry(
 ) -> None:
     client: FanSyncClient = entry.runtime_data["client"]
     coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
-    device_ids = [d for d in client.device_ids if d]
+    device_ids = client.device_ids
     add_entities_when_reported(
         entry,
         coordinator,
@@ -70,7 +70,7 @@ class FanSyncErrorSensor(CoordinatorEntity[FanSyncCoordinator], SensorEntity):
         super().__init__(coordinator)
         self._client = client
         self._device_id = device_id
-        self._attr_unique_id = f"{DOMAIN}_{device_id}_error"
+        self._attr_unique_id = entity_unique_id(device_id, "error")
 
     @property
     def device_info(self) -> DeviceInfo:

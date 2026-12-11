@@ -38,9 +38,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import FanSyncClient
 from .const import (
-    DOMAIN,
     KEY_HOME_AWAY,
     OPTION_LIGHTLESS_DEVICES,
+    entity_unique_id,
     lightless_signal,
     resolve_lightless_devices,
 )
@@ -61,7 +61,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     client: FanSyncClient = entry.runtime_data["client"]
-    device_ids = [d for d in client.device_ids if d]
+    device_ids = client.device_ids
     cloud_lightless = cloud_lightless_devices(client, device_ids)
     entities: list[SwitchEntity] = [
         FanSyncLightInstalledSwitch(entry, client, did, cloud_lightless=did in cloud_lightless)
@@ -98,7 +98,7 @@ class FanSyncHomeAwaySwitch(FanSyncOptimisticEntity, SwitchEntity):
         self, coordinator: FanSyncCoordinator, client: FanSyncClient, device_id: str
     ) -> None:
         super().__init__(coordinator, client, device_id)
-        self._attr_unique_id = f"{DOMAIN}_{device_id}_home_away"
+        self._attr_unique_id = entity_unique_id(device_id, "home_away")
 
     @property
     def is_on(self) -> bool:
@@ -146,7 +146,7 @@ class FanSyncLightInstalledSwitch(SwitchEntity):
         self._client = client
         self._device_id = device_id
         self._cloud_lightless = cloud_lightless
-        self._attr_unique_id = f"{DOMAIN}_{device_id}_light_installed"
+        self._attr_unique_id = entity_unique_id(device_id, "light_installed")
 
     async def async_added_to_hass(self) -> None:
         # The option change is applied in place (no reload), so refresh on the
