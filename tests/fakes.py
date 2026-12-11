@@ -56,6 +56,7 @@ class FakeFanSyncClient:
         self.fan_is_on = True
         self.metrics = ConnectionMetrics()
         self._status_callback: Callable[[str, dict[str, Any]], None] | None = None
+        self._auth_failed_callback: Callable[[], None] | None = None
 
     @property
     def device_ids(self) -> list[str]:
@@ -98,6 +99,9 @@ class FakeFanSyncClient:
         """Deliver a push the way the real client's receive loop does."""
         assert self._status_callback is not None, "the integration has not registered yet"
         self._status_callback(device_id, status)
+
+    def set_auth_failed_callback(self, callback: Callable[[], None]) -> None:
+        self._auth_failed_callback = callback
 
     def ws_timeout_seconds(self) -> int:
         return int(DEFAULT_WS_TIMEOUT_SECS)
