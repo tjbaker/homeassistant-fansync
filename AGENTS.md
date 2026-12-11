@@ -54,7 +54,7 @@ make probe ARGS='--list'        # show the cases, no network
 make probe ARGS='--cases 1,5,L3 --out probe-report.md'
 ```
 
-Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on compatible Home Assistant versions. One known gap: `pytest-homeassistant-custom-component` pins an exact Home Assistant, and when it lags, the test suite runs on a version older than the minimum in `hacs.json` (2026.10.4 against a 2026.11.0 minimum as of 2026-12). The dev container is then the only check on a supported version, so use it. Reinstall the venv (`make install`) after the pinned Home Assistant changes, or local results will differ from CI.
+Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on compatible Home Assistant versions. The tests run on `pytest-homeassistant`, Home Assistant's own test package, which is versioned with Home Assistant and pins the matching release: bump the two together (dependabot groups them). Test helpers are imported from `pytest_homeassistant.common`. Home Assistant 2026.11 replaced `httpx` with `httpx2` and aliases the old name when it starts, so `import httpx` in the integration is httpx2 at runtime while mypy treats the two as unrelated packages. Reinstall the venv (`make install`) after the pinned Home Assistant changes, or local results will differ from CI.
 
 ## Code Style
 
