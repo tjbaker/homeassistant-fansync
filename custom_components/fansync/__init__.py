@@ -113,7 +113,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
         ws_timeout_s=ws_timeout,
     )
     setup_complete = False
-    unsubscribe_options = None
     try:
         try:
             await client.async_connect()
@@ -267,7 +266,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
             coordinator=coordinator,
             platforms=platforms,
         )
-        unsubscribe_options = entry.add_update_listener(_async_options_updated)
+        # Removed again on unload, and by Home Assistant if setup fails from
+        # here on: the entry object outlives a reload, so a listener left on it
+        # would keep acting for a client that has been disconnected.
+        entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
         await hass.config_entries.async_forward_entry_setups(entry, platforms)
 
@@ -284,12 +286,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
         return True
     finally:
         if not setup_complete:
-            if unsubscribe_options is not None:
-                try:
-                    unsubscribe_options()
-                except Exception as exc:
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug("options cleanup failed: %s", exc)
             try:
                 delattr(entry, "runtime_data")
             except AttributeError:
