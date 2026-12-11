@@ -185,7 +185,7 @@ On the Kute60 it is **power changes** that go unreported, unless the same write 
 - Device registry lookups are scoped to the config entry: `async_get_device_by_identifier((DOMAIN, device_id), entry_id)`. Update connections with the full set via `new_connections`. Remove devices with `async_remove_device`. The unscoped and merge variants are deprecated and fail under test.
 - Do not list a requirement in `manifest.json` that Home Assistant core already ships (for example `httpx`); hassfest rejects it.
 - Never block the event loop. Use `await asyncio.sleep()`, never `time.sleep()`, and `hass.async_add_executor_job` only for genuinely synchronous code.
-- Diagnostics must redact credentials and tokens. Never log or expose a password, token or session cookie.
+- Diagnostics must redact credentials and tokens. Never log or expose a password, token or session cookie. The download also replaces each cloud device id with an alias (`device_1`, ...) wherever it appears (`_alias_device_ids`), because diagnostics get pasted into public issues; anything new added to diagnostics goes through it automatically.
 
 ## Logging and Error Handling
 

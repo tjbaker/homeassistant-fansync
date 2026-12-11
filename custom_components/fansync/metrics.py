@@ -110,6 +110,7 @@ class ConnectionMetrics:
         """Export metrics as dictionary for diagnostics."""
         data = asdict(self)
         # Add computed properties
+        data["recent_latencies"] = [round(ms, 2) for ms in self.recent_latencies]
         data["avg_latency_ms"] = round(self.avg_latency_ms, 2)
         data["max_latency_ms"] = round(self.max_latency_ms, 2)
         data["failure_rate"] = round(self.failure_rate, 3)
