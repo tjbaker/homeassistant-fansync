@@ -396,7 +396,15 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         optimistic: dict[str, int],
         payload: dict[str, int],
         confirm_pred: Callable[[dict[str, object]], bool],
+        follow_up: dict[str, int] | None = None,
     ) -> None:
+        """Show ``optimistic``, write ``payload`` and confirm it with ``confirm_pred``.
+
+        ``follow_up`` is a second write sent as soon as the first is
+        acknowledged, for registers a device does not take in the same message.
+        Both belong to one request: one guard, one confirmation, one revert.
+        """
+        written = {**payload, **(follow_up or {})}
         # Merge optimistic values into this device's status within the
         # coordinator's aggregated mapping
         all_previous = self.coordinator.data or {}
@@ -426,6 +434,8 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         self._confirmed_by_push = False  # Reset flag for new optimistic update
         try:
             await self.client.async_set(payload, device_id=self._device_id)
+            if follow_up:
+                await self.client.async_set(follow_up, device_id=self._device_id)
         except (RuntimeError, TimeoutError, OSError, httpx2.HTTPError) as exc:
             # The write was not acknowledged, so the requested state must not
             # stay on screen. A timeout used to be let through: nothing then
@@ -455,7 +465,7 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         # A register just written to a new value is no longer assumed: this
         # write's own outcome decides what it holds. Done only once the write has
         # gone out, so a failed write leaves the assumption in place.
-        self.coordinator.clear_assumed_for_write(self._device_id, payload)
+        self.coordinator.clear_assumed_for_write(self._device_id, written)
         status, ok = await self._retry_update_until(confirm_pred)
         if ok:
             # Drop the guard and overlays *before* publishing, so the state
@@ -478,7 +488,7 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
                     len(self._overlay),
                 )
         elif self._optimistic_until == expires:
-            self._schedule_guard_expiry(expires, payload)
+            self._schedule_guard_expiry(expires, written)
 
     @property
     def available(self) -> bool:

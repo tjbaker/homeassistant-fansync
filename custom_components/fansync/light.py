@@ -284,13 +284,25 @@ class FanSyncLight(FanSyncOptimisticEntity, LightEntity):
         # only when the light is not already on. See _needs_write.
         if not payload or self._needs_write(power_key, 1):
             payload[power_key] = 1
+        # A light that is off does not take a color: a TorchAire64 sent power
+        # and color in one write came on at its old color, 3 of 3 on both
+        # lights, and took the color as a second write right behind the
+        # turn-on, 3 of 3 (issue #327). Brightness does travel with power.
+        color: dict[str, int] = {}
+        if power_key in payload and KEY_LIGHT_COLOR_TEMP in payload:
+            color = {KEY_LIGHT_COLOR_TEMP: payload.pop(KEY_LIGHT_COLOR_TEMP)}
 
-        previous = self._previous_values(payload)
+        previous = self._previous_values({**payload, **color})
 
         def _confirm(s: dict[str, object]) -> bool:
-            return self._write_applied(s, payload, previous)
+            # Each write is judged by itself. The turn-on is reported first, and
+            # taking that for the whole request would show the old color until
+            # the second report arrives.
+            if not self._write_applied(s, payload, previous):
+                return False
+            return not color or self._write_applied(s, color, previous)
 
-        await self._apply_with_optimism(optimistic, payload, _confirm)
+        await self._apply_with_optimism(optimistic, payload, _confirm, color or None)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         power_key = self._channel.power_key
