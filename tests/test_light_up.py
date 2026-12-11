@@ -19,7 +19,9 @@ brightness (H0A) registers while both lights share color temperature (H04).
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
+
+from tests.fakes import FakeFanSyncClient
 
 from custom_components.fansync.const import resolve_light_color_temp_presets
 from custom_components.fansync.diagnostics_utils import summarize_status_snapshot
@@ -58,11 +60,11 @@ def _entity_id(hass: HomeAssistant, suffix: str) -> str | None:
     return er.async_get(hass).async_get_entity_id("light", DOMAIN, f"{DOMAIN}_{DEVICE_ID}_{suffix}")
 
 
-def _record_writes(mock_client) -> list[dict[str, int]]:
+def _record_writes(mock_client: FakeFanSyncClient) -> list[dict[str, int]]:
     writes: list[dict[str, int]] = []
     original = mock_client.async_set
 
-    async def _set(data, *, device_id: str | None = None) -> None:
+    async def _set(data: dict[str, int], *, device_id: str | None = None) -> None:
         writes.append(dict(data))
         await original(data, device_id=device_id)
 
@@ -71,7 +73,7 @@ def _record_writes(mock_client) -> list[dict[str, int]]:
 
 
 async def test_up_light_created_and_down_light_renamed(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = dict(DUAL_LIGHT_STATUS)
     await _setup(hass)
@@ -87,7 +89,7 @@ async def test_up_light_created_and_down_light_renamed(
 
 
 async def test_no_up_light_without_up_registers(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = {k: v for k, v in DUAL_LIGHT_STATUS.items() if k not in ("H09", "H0A")}
     await _setup(hass)
@@ -100,7 +102,7 @@ async def test_no_up_light_without_up_registers(
 
 
 async def test_up_light_writes_only_its_own_registers(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = dict(DUAL_LIGHT_STATUS)
     await _setup(hass)
@@ -129,7 +131,7 @@ async def test_up_light_writes_only_its_own_registers(
 
 
 async def test_down_light_does_not_touch_up_registers(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = dict(DUAL_LIGHT_STATUS)
     await _setup(hass)
@@ -143,7 +145,7 @@ async def test_down_light_does_not_touch_up_registers(
 
 
 async def test_color_temp_is_shared_between_lights(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.profile = {"esh": {"model": "TorchAire64-FD6R1LD5"}}
     mock_client.status = {**DUAL_LIGHT_STATUS, "H09": 1}
@@ -163,7 +165,7 @@ async def test_color_temp_is_shared_between_lights(
 
 
 async def test_lightless_option_removes_both_lights(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = dict(DUAL_LIGHT_STATUS)
     await _setup(hass, {"lightless_devices": [DEVICE_ID]})
