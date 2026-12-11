@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 import time
 from unittest.mock import patch
 
@@ -21,8 +22,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.fansync.const import OPTIMISTIC_GUARD_SEC, pct_to_ha_brightness
 
 
-class SnapbackClient:
+class SnapbackClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         # Provide both fan and light keys in status for initial entity creation
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 20}
         self.device_ids = ["dev"]

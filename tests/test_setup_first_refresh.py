@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import AsyncMock, patch
 
 from _pytest.logging import LogCaptureFixture
@@ -31,8 +32,9 @@ async def test_setup_proceeds_when_first_refresh_times_out(
     entry.add_to_hass(hass)
 
     # Minimal client stub
-    class _Client:
+    class _Client(FakeFanSyncClient):
         def __init__(self):
+            super().__init__()
             self.device_id = "dev"
             self.device_ids = ["dev"]
 

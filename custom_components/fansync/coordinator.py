@@ -177,7 +177,7 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
             return
         if not isinstance(stored, dict):
             return
-        known = set(getattr(self.client, "device_ids", None) or [])
+        known = set(self.client.device_ids)
         for device_id, registers in stored.items():
             if not isinstance(registers, dict) or (known and device_id not in known):
                 self._assumed_dirty = True  # a fan no longer in the account, or junk
@@ -289,11 +289,7 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
             if not device_id:
                 continue
             # Skip if already updated and profile data hasn't changed
-            if hasattr(self.client, "device_profile"):
-                profile = self.client.device_profile(device_id)
-            else:
-                # Client doesn't have device_profile (e.g., in tests or old client)
-                profile = None
+            profile = self.client.device_profile(device_id)
             if not profile and device_id in self._registry_updated:
                 continue
             if profile and device_id in self._registry_updated:
@@ -338,8 +334,8 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
         """Log when polling occurs after a prolonged push idle period."""
         if not self.update_interval or not self.logger.isEnabledFor(logging.DEBUG):
             return
-        last_push = getattr(self.client, "_last_push_monotonic", None)
-        if isinstance(last_push, float):
+        last_push = self.client.last_push_monotonic
+        if last_push is not None:
             idle_s = time.monotonic() - last_push
             interval_s = self.update_interval.total_seconds()
             if idle_s > interval_s:
@@ -356,7 +352,7 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
         try:
             # Aggregate status for all devices into a mapping
             statuses: dict[str, dict[str, object]] = {}
-            ids = getattr(self.client, "device_ids", [])
+            ids = self.client.device_ids
             # Debug: mark start of polling sync
             trigger = self._next_update_trigger or ("timer" if self.update_interval else "manual")
             self._next_update_trigger = None

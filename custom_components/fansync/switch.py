@@ -61,7 +61,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     client: FanSyncClient = entry.runtime_data["client"]
-    device_ids = [d for d in (getattr(client, "device_ids", []) or [client.device_id]) if d]
+    device_ids = [d for d in client.device_ids if d]
     cloud_lightless = cloud_lightless_devices(client, device_ids)
     entities: list[SwitchEntity] = [
         FanSyncLightInstalledSwitch(entry, client, did, cloud_lightless=did in cloud_lightless)

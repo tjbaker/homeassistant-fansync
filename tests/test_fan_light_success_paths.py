@@ -12,14 +12,16 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class SimpleClient:
+class SimpleClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 10}
         self.device_ids = ["dev"]
         self.device_id = "dev"

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -19,8 +20,9 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class LightPresenceClient:
+class LightPresenceClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         self.device_ids = ["with_light", "no_light"]
         self.device_id = "with_light"
         self.status_by_id = {

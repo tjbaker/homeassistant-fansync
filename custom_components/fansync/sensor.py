@@ -45,7 +45,7 @@ async def async_setup_entry(
 ) -> None:
     client: FanSyncClient = entry.runtime_data["client"]
     coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
-    device_ids = [d for d in (getattr(client, "device_ids", []) or [client.device_id]) if d]
+    device_ids = [d for d in client.device_ids if d]
     add_entities_when_reported(
         entry,
         coordinator,

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 import logging
 from unittest.mock import AsyncMock
 
@@ -21,8 +22,9 @@ import pytest
 from custom_components.fansync.coordinator import FanSyncCoordinator
 
 
-class DummyClient:
-    def __init__(self):
+class DummyClient(FakeFanSyncClient):
+    def __init__(self) -> None:
+        super().__init__()
         self.device_id = "dev"
         self.device_ids: list[str] = []  # single-device path
         self.async_get_status = AsyncMock()

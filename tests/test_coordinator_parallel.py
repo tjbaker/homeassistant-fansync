@@ -12,13 +12,15 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.coordinator import FanSyncCoordinator
 
 
-class _ClientStub:
+class _ClientStub(FakeFanSyncClient):
     def __init__(self, device_ids: list[str]):
+        super().__init__()
         self.device_ids = device_ids
         self.device_id = device_ids[0] if device_ids else None
 

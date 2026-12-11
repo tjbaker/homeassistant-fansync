@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -25,8 +26,9 @@ from custom_components.fansync.coordinator import FanSyncCoordinator
 from custom_components.fansync.fan import FanSyncFan
 
 
-class FailingClient:
+class FailingClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         # Start with fan on at 20%, forward, normal preset
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "optimistic-fail"

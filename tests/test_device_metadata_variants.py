@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -20,7 +21,7 @@ from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class BaseClient:
+class BaseClient(FakeFanSyncClient):
     device_ids: list[str]
     device_id: str
     status: dict[str, int]

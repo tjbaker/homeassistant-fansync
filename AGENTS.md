@@ -187,7 +187,7 @@ On the Kute60 it is **power changes** that go unreported, unless the same write 
 - **Patch at the import path used by the module under test**, not where the object is defined (`custom_components.fansync.FanSyncClient`, `custom_components.fansync.client.websockets.connect` with `new_callable=AsyncMock`, `custom_components.fansync.client.get_async_client` with `return_value=mock_http_client()` from `tests/helpers.py`).
 - Test through integration setup with a `MockConfigEntry`. Do not instantiate entities directly, and read `entry.runtime_data`, never `hass.data`.
 - Find entities and devices through the registries by unique id or identifier, not by guessing entity ids.
-- Mock clients need an awaitable `async_disconnect`; tests must not leave background tasks running.
+- **Client doubles extend `FakeFanSyncClient`** (`tests/fakes.py`, also the `mock_client` fixture). The integration calls the client and the coordinator without `getattr`/`hasattr` checks, exactly as it does the real ones, so a double written from scratch must provide the whole surface, an awaitable `async_disconnect` included. Do not add an existence check to the source to make a test double pass. Tests must not leave background tasks running.
 - **A regression test must fail without the fix.** Verify that once, especially for timing-sensitive tests, which can pass vacuously.
 - When a change affects what is written to a device, assert the exact payload, and cover both a device that applies writes verbatim and one that does not (quantizes a value, or starts on a speed write).
 - Verify behavior changes against the real container (`make docker-up`) when hardware is available. Dry runs and mocks have missed real defects here.

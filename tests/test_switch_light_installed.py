@@ -19,6 +19,7 @@ writes the same option, so the two stay in sync.
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import pytest
@@ -31,8 +32,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.fansync.const import OPTION_LIGHTLESS_DEVICES
 
 
-class MetaLightClient:
+class MetaLightClient(FakeFanSyncClient):
     def __init__(self, device_ids: list[str], metadata: dict[str, dict] | None = None):
+        super().__init__()
         self.device_ids = list(device_ids)
         self.device_id = device_ids[0]
         self._metadata = metadata or {}
