@@ -18,6 +18,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import websockets.version
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
@@ -185,3 +186,22 @@ async def test_slow_reply_is_warned_about_once(
     warnings = [r for r in caplog.records if "Slow response from FanSync cloud" in r.message]
     assert len(warnings) == 1
     assert DEVICE in warnings[0].message
+
+
+def test_diagnostics_data_reads_nothing_from_disk(hass: HomeAssistant) -> None:
+    """Diagnostics are built inside the event loop, so they must not touch the disk.
+
+    Looking the websockets version up in the package metadata scanned
+    directories on every download, which Home Assistant reports as a blocking
+    call.
+    """
+    client = _client(hass)
+    # importlib.metadata caches its directory scans, so patching os.listdir
+    # would not catch a lookup; refuse the lookup itself.
+    with patch(
+        "importlib.metadata.distribution",
+        side_effect=AssertionError("package metadata read in the event loop"),
+    ):
+        environment = client.get_diagnostics_data()["environment"]
+
+    assert environment["websockets_version"] == websockets.version.version
