@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 from unittest.mock import AsyncMock, patch
@@ -86,7 +88,9 @@ async def test_connect_retry_exhaustion_oserror(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.asyncio
-async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock_websocket) -> None:
+async def test_connect_retry_success_on_second_attempt(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that connection succeeds on retry after initial failure."""
     import json
 
@@ -107,7 +111,7 @@ async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock
         )()
 
         # First attempt fails, second succeeds
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield json.dumps({"status": "ok", "response": "login", "id": 1})
             yield json.dumps(
@@ -136,7 +140,7 @@ async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock
 
 
 @pytest.mark.asyncio
-async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket) -> None:
+async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test that retry uses exponential backoff between attempts."""
     import json
     import time
@@ -160,7 +164,7 @@ async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket) -
         mock_sleep.return_value = None
 
         # First attempt fails, second succeeds
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield json.dumps({"status": "ok", "response": "login", "id": 1})
             yield json.dumps(

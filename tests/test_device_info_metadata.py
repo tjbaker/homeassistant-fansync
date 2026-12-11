@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -21,7 +22,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 class MetaClient(FakeFanSyncClient):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.device_ids = ["alpha"]
         self.device_id = "alpha"
@@ -38,26 +39,26 @@ class MetaClient(FakeFanSyncClient):
             }
         }
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status.update(data)
 
-    def device_profile(self, device_id: str):
+    def device_profile(self, device_id: str) -> dict[str, Any]:
         return self._profile.get(device_id, {})
 
-    def device_metadata(self, device_id: str):
+    def device_metadata(self, device_id: str) -> dict[str, Any]:
         return {"device": device_id, "properties": {"displayName": "Living Room Fan"}}
 
 
-async def test_device_info_metadata(hass: HomeAssistant):
+async def test_device_info_metadata(hass: HomeAssistant) -> None:
     client = MetaClient()
     entry = MockConfigEntry(
         domain="fansync",
@@ -79,6 +80,7 @@ async def test_device_info_metadata(hass: HomeAssistant):
         for e in e_registry.entities.values()
         if e.platform == "fansync" and e.domain in {"fan", "light"}
     )
+    assert ent.device_id is not None
     dev = d_registry.async_get(ent.device_id)
     assert dev is not None
     assert dev.manufacturer == "Fanimation"

@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import asyncio
@@ -34,7 +36,9 @@ def _lst_device_ok(device_id: str = "id") -> str:
     )
 
 
-async def test_set_ack_status_immediate_push(hass: HomeAssistant, mock_websocket) -> None:
+async def test_set_ack_status_immediate_push(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that set ack with status data triggers push callback."""
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
@@ -51,7 +55,7 @@ async def test_set_ack_status_immediate_push(hass: HomeAssistant, mock_websocket
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator for push ack scenario."""
             # Initial connection
             yield TimeoutError()  # no server greeting

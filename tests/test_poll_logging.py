@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+from custom_components.fansync.client import FanSyncClient
+from typing import cast
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 from tests.fakes import FakeFanSyncClient
 import logging
 from unittest.mock import AsyncMock
@@ -27,20 +30,21 @@ class DummyClient(FakeFanSyncClient):
         super().__init__()
         self.device_id = "dev"
         self.device_ids: list[str] = []  # single-device path
-        self.async_get_status = AsyncMock()
+        self.get_status = AsyncMock()
+        self.async_get_status = self.get_status
 
 
 async def test_poll_logs_mismatch_single_device(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry
-):
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry: MockConfigEntry
+) -> None:
     caplog.set_level(logging.DEBUG)
     client = DummyClient()
-    coord = FanSyncCoordinator(hass, client, mock_config_entry)
+    coord = FanSyncCoordinator(hass, cast(FanSyncClient, client), mock_config_entry)
 
     # Seed current data with one value
     coord.async_set_updated_data({"dev": {"H02": 20}})
     # Next poll returns different value
-    client.async_get_status.return_value = {"H02": 33}
+    client.get_status.return_value = {"H02": 33}
 
     result = await coord._async_update_data()
 

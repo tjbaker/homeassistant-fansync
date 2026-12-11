@@ -16,13 +16,14 @@ Validates initial off state, turning on with brightness, and acceptable rounding
 differences from percentage-to-brightness mapping.
 """
 
+from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 DOMAIN = "fansync"
 
 
-async def test_light_entity_lifecycle(hass: HomeAssistant, patch_client):
+async def test_light_entity_lifecycle(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Create light entity, turn on with brightness, verify mapping/rounding."""
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -47,10 +48,10 @@ async def test_light_entity_lifecycle(hass: HomeAssistant, patch_client):
     state = hass.states.get("light.fansync_light")
     assert state.state == "on"
     # rounding differences (128 maps to 50.2% => 128 or 127). Accept within 1.
-    assert abs(state.attributes.get("brightness") - 128) <= 1
+    assert abs(state.attributes["brightness"] - 128) <= 1
 
 
-async def test_light_availability(hass: HomeAssistant, patch_client) -> None:
+async def test_light_availability(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Test light entity availability based on device data presence."""
     from custom_components.fansync import DOMAIN
 

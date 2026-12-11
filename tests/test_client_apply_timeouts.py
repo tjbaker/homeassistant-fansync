@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -36,7 +38,7 @@ def _lst_device_ok(device_id: str = "id") -> str:
 
 
 @pytest.mark.asyncio
-async def test_apply_timeouts_http_only(hass: HomeAssistant, mock_websocket) -> None:
+async def test_apply_timeouts_http_only(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test applying HTTP timeout at runtime."""
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
@@ -54,7 +56,7 @@ async def test_apply_timeouts_http_only(hass: HomeAssistant, mock_websocket) -> 
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -78,7 +80,7 @@ async def test_apply_timeouts_http_only(hass: HomeAssistant, mock_websocket) -> 
 
 
 @pytest.mark.asyncio
-async def test_apply_timeouts_ws_only(hass: HomeAssistant, mock_websocket) -> None:
+async def test_apply_timeouts_ws_only(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test applying WebSocket timeout at runtime."""
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
@@ -96,7 +98,7 @@ async def test_apply_timeouts_ws_only(hass: HomeAssistant, mock_websocket) -> No
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -120,7 +122,7 @@ async def test_apply_timeouts_ws_only(hass: HomeAssistant, mock_websocket) -> No
 
 
 @pytest.mark.asyncio
-async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket) -> None:
+async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test applying both HTTP and WebSocket timeouts at runtime."""
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
@@ -138,7 +140,7 @@ async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket) -> None:
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -165,7 +167,9 @@ async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket) -> None:
 
 
 @pytest.mark.asyncio
-async def test_apply_timeouts_http_used_by_next_login(hass: HomeAssistant, mock_websocket) -> None:
+async def test_apply_timeouts_http_used_by_next_login(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """A new HTTP timeout applies to the next login request."""
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
@@ -183,7 +187,7 @@ async def test_apply_timeouts_http_used_by_next_login(hass: HomeAssistant, mock_
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")

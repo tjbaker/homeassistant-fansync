@@ -12,12 +12,15 @@
 
 from __future__ import annotations
 
+from homeassistant.core import HomeAssistant
 from unittest.mock import AsyncMock, patch
 
 from homeassistant import data_entry_flow
 
 
-async def test_config_flow_creates_entry(hass, ensure_fansync_importable):
+async def test_config_flow_creates_entry(
+    hass: HomeAssistant, ensure_fansync_importable: None
+) -> None:
     # Use HA flow helpers directly with data to mirror typical happy path
     with (
         patch("custom_components.fansync.config_flow.FanSyncClient") as client_cls,

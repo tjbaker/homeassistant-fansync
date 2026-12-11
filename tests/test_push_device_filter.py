@@ -18,6 +18,8 @@ could otherwise grow coordinator.data and the diagnostics dicts unboundedly.
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -63,7 +65,7 @@ async def test_push_for_unknown_device_is_ignored(hass: HomeAssistant) -> None:
         http.post.return_value.raise_for_status.return_value = None
         ws = ws_connect.return_value
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("dev")  # known device set = {"dev"}

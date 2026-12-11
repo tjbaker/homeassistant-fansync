@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -20,28 +22,28 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 class SimpleClient(FakeFanSyncClient):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 10}
         self.device_ids = ["dev"]
         self.device_id = "dev"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status.update(data)
         if self._cb:
             self._cb(self.device_id, dict(self.status))
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 
@@ -59,7 +61,7 @@ async def setup_entry_with_client(hass: HomeAssistant, client: SimpleClient) -> 
     return entry
 
 
-async def test_fan_success_confirm_updates_state(hass: HomeAssistant):
+async def test_fan_success_confirm_updates_state(hass: HomeAssistant) -> None:
     client = SimpleClient()
     await setup_entry_with_client(hass, client)
 
@@ -75,7 +77,7 @@ async def test_fan_success_confirm_updates_state(hass: HomeAssistant):
     assert state.attributes.get("preset_mode") == "normal"
 
 
-async def test_light_success_confirm_updates_state(hass: HomeAssistant):
+async def test_light_success_confirm_updates_state(hass: HomeAssistant) -> None:
     client = SimpleClient()
     await setup_entry_with_client(hass, client)
 
@@ -88,4 +90,4 @@ async def test_light_success_confirm_updates_state(hass: HomeAssistant):
     )
     state = hass.states.get("light.fansync_light")
     assert state.state == "on"
-    assert state.attributes.get("brightness") >= 120
+    assert state.attributes["brightness"] >= 120

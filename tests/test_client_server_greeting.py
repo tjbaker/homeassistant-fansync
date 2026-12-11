@@ -19,6 +19,7 @@ otherwise both sides wait on each other and the login times out.
 
 from __future__ import annotations
 
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -33,7 +34,7 @@ from custom_components.fansync.const import WS_GREETING_TIMEOUT_SEC
 from tests.helpers import mock_http_client
 
 
-def _http_mock():
+def _http_mock() -> Any:
     """Return a mock HTTP client instance that succeeds login."""
     return type(
         "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "tok"}}
@@ -273,7 +274,7 @@ async def test_ws_greeting_timeout_constant_used(hass: HomeAssistant) -> None:
 
     timed_out: list[float] = []
 
-    async def fake_wait_for(coro, timeout: float) -> str:
+    async def fake_wait_for(coro: Any, timeout: float) -> str:
         timed_out.append(timeout)
         coro.close()
         raise TimeoutError()

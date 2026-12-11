@@ -33,15 +33,15 @@ async def test_setup_proceeds_when_first_refresh_times_out(
 
     # Minimal client stub
     class _Client(FakeFanSyncClient):
-        def __init__(self):
+        def __init__(self) -> None:
             super().__init__()
             self.device_id = "dev"
             self.device_ids = ["dev"]
 
-        async def async_connect(self):
+        async def async_connect(self) -> None:
             return None
 
-        async def async_disconnect(self):
+        async def async_disconnect(self) -> None:
             return None
 
     with (

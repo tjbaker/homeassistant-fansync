@@ -20,6 +20,7 @@ removal for devices the account no longer lists and refuses it for live ones.
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -30,7 +31,7 @@ from custom_components.fansync import async_remove_config_entry_device
 from custom_components.fansync.const import DOMAIN
 
 
-async def _setup(hass: HomeAssistant, mock_client) -> MockConfigEntry:
+async def _setup(hass: HomeAssistant, mock_client: FakeFanSyncClient) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="FanSync",
@@ -45,7 +46,7 @@ async def _setup(hass: HomeAssistant, mock_client) -> MockConfigEntry:
 
 
 async def test_stale_device_can_be_deleted_but_live_one_cannot(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     entry = await _setup(hass, mock_client)
     registry = dr.async_get(hass)

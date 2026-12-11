@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import Mock, patch
 
@@ -90,16 +91,13 @@ async def test_config_flow_no_devices(hass: HomeAssistant) -> None:
 
     # Mock a client that connects successfully but has no devices
     class EmptyClient(FakeFanSyncClient):
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__()
-            pass
+            # No id and no listed devices: device_ids is empty.
+            self.device_id = ""
 
-        async def async_connect(self):
+        async def async_connect(self) -> None:
             pass
-
-        @property
-        def device_ids(self):
-            return []
 
     with patch(
         "custom_components.fansync.config_flow.FanSyncClient",

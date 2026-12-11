@@ -58,7 +58,7 @@ Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on c
 
 ## Code Style
 
-- **Black**: line length 100, target-version py314. **Ruff**: rules `[E, F, I, B, UP]`, known-first-party `custom_components`. **mypy**: `check_untyped_defs` and `disallow_untyped_defs` for the integration (tests are not type-checked). These tools are authoritative; run `make check` rather than reasoning about style.
+- **Black**: line length 100, target-version py314. **Ruff**: rules `[E, F, I, B, UP]`, known-first-party `custom_components`. **mypy**: `check_untyped_defs` and `disallow_untyped_defs`, for the integration and the tests. In tests two idioms are allowed (`union-attr`, `method-assign`; see `pyproject.toml`): reading `hass.states.get(...).state` without a None check, and replacing a method with a mock. These tools are authoritative; run `make check` rather than reasoning about style.
 - **Typing**: every function parameter and return value is annotated, including test functions (`-> None`) and nested helpers. Use `X | None`, not `Optional[X]`. Import ABCs (`Callable`, `Iterable`, `Mapping`) from `collections.abc`.
 - **Imports**: standard library, third-party, first-party, as Ruff's isort orders them.
 - **License headers**: every Python and YAML file starts with the repository's SPDX + Apache-2.0 header block, copied from an existing file. JSON has none.

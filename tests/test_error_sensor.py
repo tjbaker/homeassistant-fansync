@@ -12,6 +12,7 @@
 
 """Error sensor: the fault code in H0E, read-only."""
 
+from tests.fakes import FakeFanSyncClient
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -38,8 +39,16 @@ async def _setup(hass: HomeAssistant) -> MockConfigEntry:
     return entry
 
 
-def _sensor_id(hass: HomeAssistant) -> str | None:
+def _sensor_id_or_none(hass: HomeAssistant) -> str | None:
     return er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{DOMAIN}_{DEVICE_ID}_error")
+
+
+def _sensor_id(hass: HomeAssistant) -> str:
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{DOMAIN}_{DEVICE_ID}_error"
+    )
+    assert entity_id is not None, "entity was not created"
+    return entity_id
 
 
 @pytest.mark.parametrize(
@@ -61,7 +70,7 @@ def test_error_codes_cover_the_documented_range() -> None:
 
 
 async def test_error_sensor_reports_none_when_no_fault(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = {**BASE_STATUS, "H0E": 0}
     await _setup(hass)
@@ -74,7 +83,7 @@ async def test_error_sensor_reports_none_when_no_fault(
 
 
 async def test_error_sensor_reports_fault_text(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = {**BASE_STATUS, "H0E": 265}
     await _setup(hass)
@@ -87,22 +96,22 @@ async def test_error_sensor_reports_fault_text(
 
 
 async def test_error_sensor_not_created_without_register(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = dict(BASE_STATUS)
     await _setup(hass)
 
-    assert _sensor_id(hass) is None
+    assert _sensor_id_or_none(hass) is None
 
 
 async def test_error_sensor_is_diagnostic_and_writes_nothing(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = {**BASE_STATUS, "H0E": 0}
     writes: list[dict[str, int]] = []
     original = mock_client.async_set
 
-    async def _set(data, *, device_id: str | None = None) -> None:
+    async def _set(data: dict[str, int], *, device_id: str | None = None) -> None:
         writes.append(dict(data))
         await original(data, device_id=device_id)
 

@@ -19,6 +19,9 @@ mode. The fan reports each of those itself.
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import pytest
@@ -32,7 +35,7 @@ DEVICE = "test-device"
 
 
 @pytest.fixture
-def fast_confirm():
+def fast_confirm() -> Generator[Any]:
     with (
         patch("custom_components.fansync.entity.CONFIRM_INITIAL_DELAY_SEC", 0),
         patch("custom_components.fansync.entity.CONFIRM_RETRY_DELAY_SEC", 0),
@@ -54,7 +57,7 @@ async def _setup(hass: HomeAssistant, unique_id: str) -> str | None:
     return er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{DOMAIN}_{DEVICE}_home_away")
 
 
-def _home_away_fan(mock_client) -> list[dict[str, int]]:
+def _home_away_fan(mock_client: FakeFanSyncClient) -> list[dict[str, int]]:
     """Make the mock behave like the measured fan and return the writes it receives."""
     writes: list[dict[str, int]] = []
 
@@ -71,32 +74,39 @@ def _home_away_fan(mock_client) -> list[dict[str, int]]:
 
 
 async def test_switch_only_exists_for_fans_that_report_the_register(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     assert await _setup(hass, "no-home-away") is None
 
 
-async def test_switch_reflects_the_register(hass: HomeAssistant, mock_client, patch_client) -> None:
+async def test_switch_reflects_the_register(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
+) -> None:
     mock_client.status = {"H00": 0, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0, "H0D": 1}
     entity_id = await _setup(hass, "home-away-on")
+    assert entity_id is not None
     assert entity_id is not None
     state = hass.states.get(entity_id)
     assert state.state == "on"
     assert "ip_address" not in state.attributes  # no module details on a mode switch
 
     # the app turns the mode off; the fan reports it
-    mock_client._status_callback(DEVICE, {"H0D": 0})
+    mock_client.push_status(DEVICE, {"H0D": 0})
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "off"
 
 
 async def test_turning_home_away_on_writes_only_its_register_and_the_fan_follows(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0, "H0D": 0}
     writes = _home_away_fan(mock_client)
     entity_id = await _setup(hass, "home-away-turn-on")
+    assert entity_id is not None
     assert hass.states.get(FAN).state == "on"
 
     await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
@@ -108,11 +118,15 @@ async def test_turning_home_away_on_writes_only_its_register_and_the_fan_follows
 
 
 async def test_turning_home_away_off_leaves_the_fan_stopped(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 0, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0, "H0D": 1}
     writes = _home_away_fan(mock_client)
     entity_id = await _setup(hass, "home-away-turn-off")
+    assert entity_id is not None
 
     await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
     await hass.async_block_till_done()
@@ -123,11 +137,15 @@ async def test_turning_home_away_off_leaves_the_fan_stopped(
 
 
 async def test_turning_the_fan_on_clears_home_away(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 0, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0, "H0D": 1}
     writes = _home_away_fan(mock_client)
     entity_id = await _setup(hass, "home-away-fan-on")
+    assert entity_id is not None
 
     await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
     await hass.async_block_till_done()

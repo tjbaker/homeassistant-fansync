@@ -22,6 +22,8 @@ See: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.Mock.sid
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -50,7 +52,7 @@ def _lst_device_ok(device_id: str = "test_device") -> str:
 
 
 async def test_websocket_timeout_converts_to_timeout_error(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """Test that TimeoutError is converted to TimeoutError.
 
@@ -80,7 +82,7 @@ async def test_websocket_timeout_converts_to_timeout_error(
         )()
 
         # Setup WebSocket mock
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("test_device")
@@ -108,7 +110,7 @@ async def test_websocket_timeout_converts_to_timeout_error(
 
 
 async def test_websocket_timeout_during_recv_in_get_status(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """Test WebSocket timeout during recv in get_status is handled gracefully.
 
@@ -138,7 +140,7 @@ async def test_websocket_timeout_during_recv_in_get_status(
         )()
 
         # Setup WebSocket mock
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("test_device")

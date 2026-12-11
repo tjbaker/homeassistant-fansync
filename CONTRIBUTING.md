@@ -288,7 +288,7 @@ See **[tests/README.md](tests/README.md)** for comprehensive test patterns and s
 python -m pytest -q --cov=custom_components/fansync
 
 # Type checking
-python -m mypy custom_components/fansync --check-untyped-defs
+python -m mypy custom_components/fansync tests
 
 # Linting
 python -m ruff check .
@@ -341,7 +341,7 @@ python -m pytest --cov=custom_components/fansync --cov-report=term-missing
 # Check code style and types
 python -m ruff check .
 python -m black --check --line-length 100 custom_components/ tests/
-python -m mypy custom_components/fansync --check-untyped-defs
+python -m mypy custom_components/fansync tests
 ```
 
 ### 4. Submit PR

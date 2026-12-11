@@ -23,6 +23,9 @@ values each device has reported so real levels can be read off a report.
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 import asyncio
 import logging
 from unittest.mock import patch
@@ -42,7 +45,7 @@ def _snap(value: int, levels: tuple[int, ...]) -> int:
 
 
 @pytest.fixture
-def fast_confirm():
+def fast_confirm() -> Generator[Any]:
     with (
         patch("custom_components.fansync.entity.CONFIRM_INITIAL_DELAY_SEC", 0),
         patch("custom_components.fansync.entity.CONFIRM_RETRY_DELAY_SEC", 0),
@@ -71,7 +74,9 @@ def test_write_applied_predicate() -> None:
     assert applied({"H00": 1, "H02": "80", "H01": 0}, targets, prev)
 
 
-async def _setup(hass: HomeAssistant, mock_client, unique_id: str) -> MockConfigEntry:
+async def _setup(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, unique_id: str
+) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="FanSync",
@@ -84,10 +89,10 @@ async def _setup(hass: HomeAssistant, mock_client, unique_id: str) -> MockConfig
     return entry
 
 
-def _quantize_client(mock_client, key: str, levels: tuple[int, ...]) -> None:
+def _quantize_client(mock_client: FakeFanSyncClient, key: str, levels: tuple[int, ...]) -> None:
     """Make the mock device snap writes to ``key`` like a real controller."""
 
-    async def _set(data, *, device_id=None):
+    async def _set(data: dict[str, int], *, device_id: str | None = None) -> None:
         data = dict(data)
         if key in data:
             data[key] = _snap(int(data[key]), levels)
@@ -97,7 +102,10 @@ def _quantize_client(mock_client, key: str, levels: tuple[int, ...]) -> None:
 
 
 async def test_fan_adopts_speed_the_device_settled_on(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A quantizing fan confirms on its snapped speed and HA shows that value."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -124,7 +132,10 @@ async def test_fan_adopts_speed_the_device_settled_on(
 
 
 async def test_fan_turn_on_with_percentage_adopts_settled_speed(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 0, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     _quantize_client(mock_client, "H02", KUTE60_LEVELS)
@@ -145,7 +156,10 @@ async def test_fan_turn_on_with_percentage_adopts_settled_speed(
 
 
 async def test_exact_echo_still_confirms_for_continuous_fans(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     await _setup(hass, mock_client, "test-settled-continuous")
@@ -163,7 +177,10 @@ async def test_exact_echo_still_confirms_for_continuous_fans(
 
 
 async def test_light_adopts_color_temp_the_device_settled_on(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A light that snaps H04 to its own value confirms and reports that value."""
     mock_client.status = {"H00": 1, "H02": 41, "H06": 0, "H01": 0, "H0B": 1, "H0C": 50, "H04": 3000}
@@ -184,7 +201,10 @@ async def test_light_adopts_color_temp_the_device_settled_on(
 
 
 async def test_light_adopts_brightness_the_device_settled_on(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 41, "H06": 0, "H01": 0, "H0B": 0, "H0C": 10}
     _quantize_client(mock_client, "H0C", (10, 25, 50, 75, 100))
@@ -203,7 +223,10 @@ async def test_light_adopts_brightness_the_device_settled_on(
 
 
 async def test_diagnostics_observed_values_track_device_reports_only(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """Polls and pushes are recorded per register; optimistic writes are not."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -213,7 +236,7 @@ async def test_diagnostics_observed_values_track_device_reports_only(
 
     # app pushes for two levels
     for level in (35, 100):
-        mock_client._status_callback("test-device", {"H02": level})
+        mock_client.push_status("test-device", {"H02": level})
     await hass.async_block_till_done()
 
     # HA asks for 87: optimistic 87 must not be recorded, the settled 80 is
@@ -224,7 +247,7 @@ async def test_diagnostics_observed_values_track_device_reports_only(
         blocking=True,
     )
     await hass.async_block_till_done()
-    mock_client._status_callback("test-device", {"H02": 80})
+    mock_client.push_status("test-device", {"H02": 80})
     await hass.async_block_till_done()
 
     observed = coordinator._observed_values["test-device"]
@@ -257,7 +280,10 @@ def test_observed_values_are_capped_and_ignore_non_protocol_keys(hass: HomeAssis
 
 
 async def test_previous_value_comes_from_device_reports_not_optimistic_cache(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """An unconfirmed write must not become the baseline for the next write.
 
@@ -267,7 +293,7 @@ async def test_previous_value_comes_from_device_reports_not_optimistic_cache(
     """
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
 
-    async def _ignore_writes(data, *, device_id=None):
+    async def _ignore_writes(data: dict[str, int], *, device_id: str | None = None) -> Any:
         return None  # device accepts the command but never applies or pushes
 
     mock_client.async_set = _ignore_writes
@@ -292,13 +318,16 @@ async def test_previous_value_comes_from_device_reports_not_optimistic_cache(
 
 
 async def test_late_confirming_push_clears_overlay_immediately(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A push that satisfies the predicate after polling gave up must not leave
     the requested value on screen until the guard expires."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
 
-    async def _slow_device(data, *, device_id=None):
+    async def _slow_device(data: dict[str, int], *, device_id: str | None = None) -> Any:
         return None  # applies later, announced only by push
 
     mock_client.async_set = _slow_device
@@ -312,7 +341,7 @@ async def test_late_confirming_push_clears_overlay_immediately(
     assert fan._optimistic_until is not None
     assert hass.states.get("fan.fansync_fan").attributes["percentage"] == 87
 
-    mock_client._status_callback("test-device", {"H02": 80})
+    mock_client.push_status("test-device", {"H02": 80})
     await hass.async_block_till_done()
 
     assert fan._optimistic_until is None
@@ -321,7 +350,10 @@ async def test_late_confirming_push_clears_overlay_immediately(
 
 
 async def test_push_during_final_retry_sleep_counts_as_confirmed(
-    hass: HomeAssistant, mock_client, patch_client, caplog
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A push that lands while the last retry sleep is pending confirms the write.
 
@@ -331,7 +363,7 @@ async def test_push_during_final_retry_sleep_counts_as_confirmed(
     """
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
 
-    async def _slow_device(data, *, device_id=None):
+    async def _slow_device(data: dict[str, int], *, device_id: str | None = None) -> Any:
         return None  # device applies later, announced only by push
 
     mock_client.async_set = _slow_device
@@ -347,7 +379,7 @@ async def test_push_during_final_retry_sleep_counts_as_confirmed(
             retry_sleeps += 1
             if retry_sleeps == fan._retry_attempts:
                 # The final retry sleep: the device pushes its settled speed now.
-                mock_client._status_callback("test-device", {"H02": 80})
+                mock_client.push_status("test-device", {"H02": 80})
                 await hass.async_block_till_done()
         await real_sleep(0)
 
@@ -374,7 +406,10 @@ async def test_push_during_final_retry_sleep_counts_as_confirmed(
 
 
 async def test_unconfirmed_guard_expiry_publishes_device_state(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A request the device settled back to its prior value stops showing when
     the guard lapses, without waiting for the next push or poll.
@@ -410,7 +445,10 @@ async def test_unconfirmed_guard_expiry_publishes_device_state(
 
 
 async def test_guard_expiry_timer_is_cancelled_by_confirmation(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A confirmed write leaves no expiry timer behind."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}

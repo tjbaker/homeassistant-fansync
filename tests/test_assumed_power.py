@@ -21,6 +21,9 @@ Assistant showed it on, with no way to make it show off.
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 import httpx
 from unittest.mock import MagicMock
 import asyncio
@@ -42,7 +45,7 @@ DEVICE = "test-device"
 
 
 @pytest.fixture
-def fast_confirm():
+def fast_confirm() -> Generator[Any]:
     with (
         patch("custom_components.fansync.entity.CONFIRM_INITIAL_DELAY_SEC", 0),
         patch("custom_components.fansync.entity.CONFIRM_RETRY_DELAY_SEC", 0),
@@ -68,7 +71,7 @@ async def _setup(
     return entry
 
 
-def _kute60(mock_client, *, ack: str | None = "ok") -> list[dict[str, int]]:
+def _kute60(mock_client: FakeFanSyncClient, *, ack: str | None = "ok") -> list[dict[str, int]]:
     """Make the mock behave like the measured Kute60 and return the writes it receives.
 
     ``mock_client.status`` is what the cloud returns. A power-only write is applied
@@ -97,7 +100,10 @@ async def _turn_off_and_wait(hass: HomeAssistant) -> None:
 
 
 async def test_acknowledged_unreported_off_stays_off(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = _kute60(mock_client)
@@ -122,7 +128,10 @@ async def test_acknowledged_unreported_off_stays_off(
 
 
 async def test_turn_on_after_assumed_off_writes_power_and_ends_the_assumption(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = _kute60(mock_client)
@@ -149,7 +158,11 @@ async def test_turn_on_after_assumed_off_writes_power_and_ends_the_assumption(
 
 @pytest.mark.parametrize("ack", ["error", None])
 async def test_off_without_an_ok_from_the_device_is_not_assumed(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm, ack: str | None
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
+    ack: str | None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     _kute60(mock_client, ack=ack)
@@ -164,7 +177,10 @@ async def test_off_without_an_ok_from_the_device_is_not_assumed(
 
 
 async def test_acknowledgement_arriving_after_the_guard_still_counts(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """Measured on the Kute60: the answer came 1.9 to 2.5 s into a 3 s guard."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -182,7 +198,10 @@ async def test_acknowledgement_arriving_after_the_guard_still_counts(
 
 
 async def test_a_report_from_the_device_ends_the_assumption(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """The fan is started from the remote and reports it: the report wins."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -192,7 +211,7 @@ async def test_a_report_from_the_device_ends_the_assumption(
     await _turn_off_and_wait(hass)
     assert hass.states.get(FAN).state == "off"
 
-    mock_client._status_callback(DEVICE, {"H00": 1, "H02": 35})
+    mock_client.push_status(DEVICE, {"H00": 1, "H02": 35})
     await hass.async_block_till_done()
 
     assert hass.states.get(FAN).state == "on"
@@ -203,7 +222,10 @@ async def test_a_report_from_the_device_ends_the_assumption(
 
 
 async def test_reported_off_is_confirmed_not_assumed(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A fan that reports a bare power-off (SpitfireV2) never needs the assumption."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -217,7 +239,10 @@ async def test_reported_off_is_confirmed_not_assumed(
 
 
 async def test_acknowledged_unreported_speed_is_not_assumed(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """An unreported speed write usually means the fan kept its value; it reverts."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -239,7 +264,7 @@ async def test_acknowledged_unreported_speed_is_not_assumed(
 
 
 async def test_cloud_read_that_moved_ends_the_assumption(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     entry = await _setup(hass, "assumed-unit")
     coordinator = entry.runtime_data["coordinator"]
@@ -265,7 +290,7 @@ async def test_cloud_read_that_moved_ends_the_assumption(
 
 
 async def test_client_keeps_the_devices_own_acknowledgement(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """A `set` is acknowledged twice with one id; the second answer is the device's."""
     client = FanSyncClient(hass, "e", "p")
@@ -332,7 +357,10 @@ def test_device_ack_history_is_bounded(hass: HomeAssistant) -> None:
 
 
 async def test_turning_off_again_while_assumed_off_stays_off(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A second off (a nightly "all fans off" automation) must not undo the first.
 
@@ -358,7 +386,11 @@ async def test_turning_off_again_while_assumed_off_stays_off(
 
 
 async def test_assumed_off_survives_a_restart(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm, hass_storage
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
+    hass_storage: dict[str, Any],
 ) -> None:
     """Seen on 0.11.0: every restart re-read the cloud and showed a stopped fan as on."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -379,7 +411,10 @@ async def test_assumed_off_survives_a_restart(
 
 
 async def test_restored_assumption_is_dropped_when_the_cloud_moved(
-    hass: HomeAssistant, mock_client, patch_client, hass_storage
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    hass_storage: dict[str, Any],
 ) -> None:
     """The fan reported while Home Assistant was down: the cloud's value wins."""
     hass_storage[f"{DOMAIN}.assumed.moved-entry"] = {
@@ -403,7 +438,10 @@ async def test_restored_assumption_is_dropped_when_the_cloud_moved(
 
 
 async def test_unreadable_store_does_not_block_setup(
-    hass: HomeAssistant, mock_client, patch_client, hass_storage
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    hass_storage: dict[str, Any],
 ) -> None:
     """A file from a newer version makes the store raise; setup carries on without it."""
     hass_storage[f"{DOMAIN}.assumed.newer-entry"] = {
@@ -420,7 +458,10 @@ async def test_unreadable_store_does_not_block_setup(
 
 
 async def test_a_poll_timeout_keeps_the_assumption(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """A timed-out device keeps its cached state, which already holds the assumed
     value. Treating that as a read looked like the device had moved."""
@@ -445,7 +486,10 @@ async def test_a_poll_timeout_keeps_the_assumption(
 
 
 async def test_a_failed_write_keeps_the_assumption(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     _kute60(mock_client)
@@ -467,7 +511,10 @@ async def test_a_failed_write_keeps_the_assumption(
 
 
 async def test_reload_right_after_an_off_keeps_it(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """The save is delayed; unloading must not leave it behind."""
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
@@ -482,7 +529,11 @@ async def test_reload_right_after_an_off_keeps_it(
 
 
 async def test_removing_the_entry_deletes_the_stored_assumptions(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm, hass_storage
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
+    hass_storage: dict[str, Any],
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     _kute60(mock_client)

@@ -203,7 +203,7 @@ async def test_early_registry_handles_exception_gracefully(hass: HomeAssistant) 
     mock_client.device_id = None
 
     # Accessing device_ids raises AttributeError (simulates missing attribute)
-    def _raise_device_ids_error(self) -> list[str]:
+    def _raise_device_ids_error(self: Any) -> list[str]:
         raise AttributeError("device_ids not available")
 
     type(mock_client).device_ids = property(_raise_device_ids_error)

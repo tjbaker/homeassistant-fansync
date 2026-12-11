@@ -12,6 +12,7 @@
 
 """Tests for FanSync diagnostics."""
 
+from collections.abc import Generator
 import httpx
 import asyncio
 import json
@@ -515,7 +516,7 @@ async def test_diagnostics_includes_granular_timing(hass: HomeAssistant) -> None
     mock_ws.state.name = "OPEN"
 
     # Generator for recv responses
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield _login_ok()
         yield _lst_device_ok()
