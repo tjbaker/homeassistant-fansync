@@ -84,4 +84,4 @@ async def test_reconnect_on_timeout_and_logging(hass: HomeAssistant, caplog, moc
         await c.async_disconnect()
 
         # Verify we logged timeout errors and at least attempted reconnect handling
-        assert any("recv error=TimeoutError" in rec.message for rec in caplog.records)
+        assert any("recv idle timeouts=" in rec.message for rec in caplog.records)
