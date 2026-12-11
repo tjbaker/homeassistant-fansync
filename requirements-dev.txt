@@ -11,7 +11,7 @@
 # limitations under the License.
 
 # Development requirements for CI and local checks
-black==26.10.1
+black==26.12.0
 homeassistant==2026.10.4
 mypy==2.4.1
 pycares==5.2.1
