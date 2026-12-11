@@ -12,15 +12,19 @@
 
 from __future__ import annotations
 
+from typing import Any
+import pytest
+from tests.fakes import FakeFanSyncClient
 import asyncio
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
-class DelayedClient:
-    def __init__(self):
+class DelayedClient(FakeFanSyncClient):
+    def __init__(self) -> None:
+        super().__init__()
         # No light keys to avoid creating a light entity
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "retry-device"
@@ -46,7 +50,7 @@ class DelayedClient:
         self._pending = dict(data)
 
 
-async def setup_entry_with_client(hass: HomeAssistant, client: DelayedClient):
+async def setup_entry_with_client(hass: HomeAssistant, client: DelayedClient) -> None:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -63,13 +67,15 @@ async def setup_entry_with_client(hass: HomeAssistant, client: DelayedClient):
         await hass.async_block_till_done()
 
 
-async def test_retry_turn_off_updates_ui(hass: HomeAssistant, monkeypatch):
+async def test_retry_turn_off_updates_ui(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = DelayedClient()
 
-    async def fast_sleep(_):
+    async def fast_sleep(_: Any) -> Any:
         return None
 
-    monkeypatch.setattr("custom_components.fansync.fan.asyncio.sleep", fast_sleep)
+    monkeypatch.setattr("custom_components.fansync.entity.asyncio.sleep", fast_sleep)
     await setup_entry_with_client(hass, client)
 
     await hass.services.async_call(
@@ -83,13 +89,15 @@ async def test_retry_turn_off_updates_ui(hass: HomeAssistant, monkeypatch):
     assert state.attributes.get("percentage") == 20
 
 
-async def test_retry_set_percentage_updates_ui(hass: HomeAssistant, monkeypatch):
+async def test_retry_set_percentage_updates_ui(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = DelayedClient()
 
-    async def fast_sleep(_):
+    async def fast_sleep(_: Any) -> Any:
         return None
 
-    monkeypatch.setattr("custom_components.fansync.fan.asyncio.sleep", fast_sleep)
+    monkeypatch.setattr("custom_components.fansync.entity.asyncio.sleep", fast_sleep)
     await setup_entry_with_client(hass, client)
 
     await hass.services.async_call(
@@ -104,13 +112,15 @@ async def test_retry_set_percentage_updates_ui(hass: HomeAssistant, monkeypatch)
     assert state.attributes.get("percentage") == 55
 
 
-async def test_retry_set_direction_updates_ui(hass: HomeAssistant, monkeypatch):
+async def test_retry_set_direction_updates_ui(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client = DelayedClient()
 
-    async def fast_sleep(_):
+    async def fast_sleep(_: Any) -> Any:
         return None
 
-    monkeypatch.setattr("custom_components.fansync.fan.asyncio.sleep", fast_sleep)
+    monkeypatch.setattr("custom_components.fansync.entity.asyncio.sleep", fast_sleep)
     await setup_entry_with_client(hass, client)
 
     await hass.services.async_call(

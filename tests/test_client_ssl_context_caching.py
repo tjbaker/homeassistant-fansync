@@ -58,7 +58,7 @@ def _mock_http_client(http_cls_mock: MagicMock, token: str = "test-token") -> No
     """Configure mock HTTP client for authentication.
 
     Args:
-        http_cls_mock: The httpx.Client class mock
+        http_cls_mock: The httpx2.Client class mock
         token: Token to return from authentication (default: "test-token")
     """
     http_inst = http_cls_mock.return_value

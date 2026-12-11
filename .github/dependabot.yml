@@ -16,9 +16,16 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "weekly"
+    # These are development and test pins, not what users install: "build"
+    # keeps a bump from cutting a release and a changelog entry.
+    commit-message:
+      prefix: "build"
+    ignore:
+      # Held at the version the Home Assistant image ships; see requirements-dev.txt.
+      - dependency-name: "websockets"
     groups:
-      # pytest-homeassistant-custom-component pins exact homeassistant and
-      # pytest* versions, so these must be bumped together in one PR.
+      # pytest-homeassistant pins the exact homeassistant release it was cut
+      # from, so these must be bumped together in one PR.
       homeassistant-test-stack:
         patterns:
           - "homeassistant"
@@ -27,3 +34,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    commit-message:
+      prefix: "ci"

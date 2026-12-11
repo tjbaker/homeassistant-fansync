@@ -13,23 +13,25 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync import async_setup_entry
-from custom_components.fansync.client import FanSyncConfigError
 
 
-class ClientWithCallback:
+class ClientWithCallback(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "setup-device"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
         self.connected = False
         self.disconnected = False
 
@@ -49,8 +51,9 @@ class ClientWithCallback:
         self._cb = cb
 
 
-class ClientConnectTimeout:
+class ClientConnectTimeout(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.disconnected = False
 
     async def async_connect(self) -> None:
@@ -60,32 +63,23 @@ class ClientConnectTimeout:
         self.disconnected = True
 
 
-class ClientAuthError:
+class ClientAuthError(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.disconnected = False
 
     async def async_connect(self) -> None:
-        request = httpx.Request("POST", "https://fanimation.apps.exosite.io/api:1/session")
-        response = httpx.Response(401, request=request)
-        raise httpx.HTTPStatusError("Unauthorized", request=request, response=response)
+        request = httpx2.Request("POST", "https://fanimation.apps.exosite.io/api:1/session")
+        response = httpx2.Response(401, request=request)
+        raise httpx2.HTTPStatusError("Unauthorized", request=request, response=response)
 
     async def async_disconnect(self) -> None:
         self.disconnected = True
 
 
-class ClientConfigError:
+class ClientRuntimeError(FakeFanSyncClient):
     def __init__(self) -> None:
-        self.disconnected = False
-
-    async def async_connect(self) -> None:
-        raise FanSyncConfigError("Invalid configuration")
-
-    async def async_disconnect(self) -> None:
-        self.disconnected = True
-
-
-class ClientRuntimeError:
-    def __init__(self) -> None:
+        super().__init__()
         self.disconnected = False
 
     async def async_connect(self) -> None:
@@ -117,7 +111,7 @@ async def test_setup_registers_callback_and_unload_disconnects(hass: HomeAssista
     assert client._cb is not None
 
     # Trigger push status
-    client._cb(client.device_id, {"H00": 1, "H02": 55, "H06": 0, "H01": 0})  # type: ignore[misc]
+    client._cb(client.device_id, {"H00": 1, "H02": 55, "H06": 0, "H01": 0})
     await hass.async_block_till_done()
     state = hass.states.get("fan.fansync_fan")
     assert state.attributes.get("percentage") == 55
@@ -161,41 +155,6 @@ async def test_setup_raises_reauth_on_auth_error(hass: HomeAssistant) -> None:
         # convert these exceptions into boolean results.
         with pytest.raises(ConfigEntryAuthFailed):
             await async_setup_entry(hass, entry)
-    assert client.disconnected is True
-
-
-async def test_setup_raises_config_error_without_retry(hass: HomeAssistant) -> None:
-    client = ClientConfigError()
-    entry = MockConfigEntry(
-        domain="fansync",
-        title="FanSync",
-        data={"email": "u@e.com", "password": "p", "verify_ssl": True},
-        unique_id="setup-config-error",
-    )
-    entry.add_to_hass(hass)
-
-    with patch("custom_components.fansync.FanSyncClient", return_value=client):
-        # Call async_setup_entry directly to assert exception mapping; HA helpers
-        # convert these exceptions into boolean results.
-        with pytest.raises(ConfigEntryError):
-            await async_setup_entry(hass, entry)
-    assert client.disconnected is True
-
-
-async def test_setup_config_error_via_hass_helper(hass: HomeAssistant) -> None:
-    client = ClientConfigError()
-    entry = MockConfigEntry(
-        domain="fansync",
-        title="FanSync",
-        data={"email": "u@e.com", "password": "p", "verify_ssl": True},
-        unique_id="setup-config-error-helper",
-    )
-    entry.add_to_hass(hass)
-
-    with patch("custom_components.fansync.FanSyncClient", return_value=client):
-        result = await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    assert result is False
     assert client.disconnected is True
 
 

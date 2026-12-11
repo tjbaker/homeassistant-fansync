@@ -14,21 +14,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
+from tests.helpers import mock_http_client
 
 
 @pytest.mark.asyncio
 async def test_connect_retry_exhaustion_timeout(hass: HomeAssistant) -> None:
     """Test that connection fails after exhausting retries due to timeouts."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -52,10 +60,13 @@ async def test_connect_retry_exhaustion_timeout(hass: HomeAssistant) -> None:
 @pytest.mark.asyncio
 async def test_connect_retry_exhaustion_oserror(hass: HomeAssistant) -> None:
     """Test that connection fails after exhausting retries due to OSError."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -77,14 +88,19 @@ async def test_connect_retry_exhaustion_oserror(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.asyncio
-async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock_websocket) -> None:
+async def test_connect_retry_success_on_second_attempt(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that connection succeeds on retry after initial failure."""
     import json
 
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -95,7 +111,7 @@ async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock
         )()
 
         # First attempt fails, second succeeds
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield json.dumps({"status": "ok", "response": "login", "id": 1})
             yield json.dumps(
@@ -124,15 +140,18 @@ async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock
 
 
 @pytest.mark.asyncio
-async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket) -> None:
+async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test that retry uses exponential backoff between attempts."""
     import json
     import time
 
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -145,7 +164,7 @@ async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket) -
         mock_sleep.return_value = None
 
         # First attempt fails, second succeeds
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield json.dumps({"status": "ok", "response": "login", "id": 1})
             yield json.dumps(

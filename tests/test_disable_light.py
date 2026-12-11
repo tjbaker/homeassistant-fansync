@@ -14,11 +14,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+from collections.abc import Callable
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.const import (
     OPTION_DISABLE_LIGHT,
@@ -27,30 +30,31 @@ from custom_components.fansync.const import (
 )
 
 
-class LightClient:
+class LightClient(FakeFanSyncClient):
     """Multi-device client where every device reports a light channel."""
 
-    def __init__(self, device_ids: list[str]):
+    def __init__(self, device_ids: list[str]) -> None:
+        super().__init__()
         self.device_ids = list(device_ids)
         self.device_id = device_ids[0]
         self.status_by_id = {
             d: {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 50} for d in device_ids
         }
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         did = device_id or self.device_ids[0]
         return dict(self.status_by_id.get(did, {}))
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status_by_id.get(device_id or self.device_id, {}).update(data)
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 

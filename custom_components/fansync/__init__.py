@@ -15,20 +15,22 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Mapping
 from datetime import timedelta
-from typing import TypedDict
+from functools import partial
+from typing import Any, TypedDict
 
-import httpx
+import httpx2
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
-from .client import FanSyncClient, FanSyncConfigError
+from .client import FanSyncClient, is_auth_refusal
 from .const import (
     CONF_EMAIL,
     CONF_HTTP_TIMEOUT,
@@ -41,7 +43,7 @@ from .const import (
     DOMAIN,
     OPTION_FALLBACK_POLL_SECS,
     PLATFORMS,
-    POLL_STATUS_TIMEOUT_SECS,
+    entity_unique_id,
     lightless_signal,
     resolve_lightless_devices,
 )
@@ -67,16 +69,6 @@ type FanSyncConfigEntry = ConfigEntry[FanSyncRuntimeData]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
-def _get_client_device_ids(client: FanSyncClient) -> list[str]:
-    """Extract device IDs from client, filtering out empty values.
-
-    Returns list of non-empty device IDs from client.device_ids,
-    falling back to single client.device_id if device_ids is empty.
-    """
-    ids = getattr(client, "device_ids", []) or [getattr(client, "device_id", None)]
-    return [i for i in ids if i]
-
-
 def _remove_lightless_light_entities(hass: HomeAssistant, lightless: set[str]) -> None:
     """Remove registered light entities for devices the user marked lightless.
 
@@ -89,7 +81,7 @@ def _remove_lightless_light_entities(hass: HomeAssistant, lightless: set[str]) -
     for device_id in lightless:
         for suffix in ("light", "up_light"):
             entity_id = ent_reg.async_get_entity_id(
-                "light", DOMAIN, f"{DOMAIN}_{device_id}_{suffix}"
+                "light", DOMAIN, entity_unique_id(device_id, suffix)
             )
             if not entity_id:
                 continue
@@ -102,205 +94,182 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+def _poll_interval(options: Mapping[str, Any]) -> timedelta | None:
+    """The fallback polling interval the options ask for; None turns polling off."""
+    secs = int(options.get(OPTION_FALLBACK_POLL_SECS, DEFAULT_FALLBACK_POLL_SECS))
+    return timedelta(seconds=secs) if secs else None
+
+
+def _timeouts(entry: ConfigEntry) -> tuple[float, float]:
+    """The HTTP and WebSocket timeouts in force: options, then setup data, then defaults."""
+    http = entry.options.get(CONF_HTTP_TIMEOUT, entry.data.get(CONF_HTTP_TIMEOUT))
+    ws = entry.options.get(CONF_WS_TIMEOUT, entry.data.get(CONF_WS_TIMEOUT))
+    return (
+        DEFAULT_HTTP_TIMEOUT_SECS if http is None else http,
+        DEFAULT_WS_TIMEOUT_SECS if ws is None else ws,
+    )
+
+
+async def _async_connect(client: FanSyncClient) -> None:
+    """Connect for setup, turning each failure into what Home Assistant acts on."""
+    try:
+        await client.async_connect()
+    except httpx2.HTTPStatusError as err:
+        if is_auth_refusal(err):
+            raise ConfigEntryAuthFailed(
+                "Authentication failed. Please re-enter your FanSync credentials."
+            ) from err
+        _LOGGER.warning("FanSync setup HTTP error (%s); retrying", err.response.status_code)
+        raise ConfigEntryNotReady from err
+    except (
+        httpx2.ConnectError,
+        httpx2.TimeoutException,
+        TimeoutError,
+        OSError,
+        RuntimeError,
+    ) as err:
+        _LOGGER.warning("FanSync setup connect failed (%s); retrying", type(err).__name__)
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug("FanSync setup connect failed details: %s", err)
+        raise ConfigEntryNotReady from err
+
+
+async def _async_first_refresh(client: FanSyncClient, coordinator: FanSyncCoordinator) -> None:
+    """Read every device once, without letting a slow or failed read stop setup."""
+    timeout_s = client.ws_timeout_seconds()
+    started = time.monotonic()
+    try:
+        await asyncio.wait_for(coordinator.async_config_entry_first_refresh(), timeout_s)
+    except Exception as exc:  # pragma: no cover
+        # Whatever the first read ran into, the entities are created anyway and
+        # fill in from the next push or poll (see "Entities follow what a
+        # device reports" in AGENTS.md).
+        _LOGGER.info(
+            "Initial refresh deferred (%s); entities will update via push or next poll",
+            type(exc).__name__,
+        )
+        return
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        _LOGGER.debug(
+            "initial refresh complete ms=%.0f devices=%d",
+            (time.monotonic() - started) * 1000,
+            len(coordinator.data or {}),
+        )
+
+
+class _OptionsApplier:
+    """Applies an options change to a running entry, without reloading it."""
+
+    def __init__(
+        self,
+        client: FanSyncClient,
+        coordinator: FanSyncCoordinator,
+        entry: ConfigEntry,
+        cloud_lightless: set[str],
+    ) -> None:
+        self._client = client
+        self._coordinator = coordinator
+        # Devices the cloud itself marks lightless (properties.hideLightDimmer,
+        # see issue #199), joined with the user's per-device option.
+        self._cloud_lightless = cloud_lightless
+        self.lightless = self._resolve_lightless(entry)
+        # What the client was last given, so an unrelated options change does
+        # not hand it the same timeouts again.
+        self._applied_timeouts = _timeouts(entry)
+
+    def _resolve_lightless(self, entry: ConfigEntry) -> set[str]:
+        known = self._client.device_ids
+        return resolve_lightless_devices(entry.options, known) | self._cloud_lightless
+
+    async def async_apply(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        # Changing which devices are lightless adds/removes Light entities in
+        # place (light.py listens) and refreshes the per-fan switches.
+        lightless = self._resolve_lightless(entry)
+        if lightless != self.lightless:
+            self.lightless = lightless
+            async_dispatcher_send(hass, lightless_signal(entry.entry_id), lightless)
+
+        interval = _poll_interval(entry.options)
+        if interval != self._coordinator.update_interval:
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug(
+                    "interval changed old=%s new=%s", self._coordinator.update_interval, interval
+                )
+            self._coordinator.update_interval = interval
+
+        timeouts = _timeouts(entry)
+        if timeouts != self._applied_timeouts:
+            self._client.apply_timeouts(*timeouts)
+            self._applied_timeouts = timeouts
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> bool:
-    # Build and store a shared client+coordinator for platforms to reuse
-    http_timeout = entry.options.get(CONF_HTTP_TIMEOUT, entry.data.get(CONF_HTTP_TIMEOUT))
-    ws_timeout = entry.options.get(CONF_WS_TIMEOUT, entry.data.get(CONF_WS_TIMEOUT))
+    # Build and store a shared client+coordinator for platforms to reuse. A
+    # timeout that was never set is passed as None, for the client to default.
     client = FanSyncClient(
         hass,
         entry.data[CONF_EMAIL],
         entry.data[CONF_PASSWORD],
         entry.data.get(CONF_VERIFY_SSL, True),
-        http_timeout_s=http_timeout,
-        ws_timeout_s=ws_timeout,
+        http_timeout_s=entry.options.get(CONF_HTTP_TIMEOUT, entry.data.get(CONF_HTTP_TIMEOUT)),
+        ws_timeout_s=entry.options.get(CONF_WS_TIMEOUT, entry.data.get(CONF_WS_TIMEOUT)),
     )
     setup_complete = False
-    unsubscribe_options = None
     try:
-        try:
-            await client.async_connect()
-        except FanSyncConfigError as err:
-            _LOGGER.error("FanSync setup config error: %s", err)
-            raise ConfigEntryError(str(err)) from err
-        except httpx.HTTPStatusError as err:
-            status = err.response.status_code
-            if status in (401, 403):
-                raise ConfigEntryAuthFailed(
-                    "Authentication failed. Please re-enter your FanSync credentials."
-                ) from err
-            _LOGGER.warning("FanSync setup HTTP error (%s); retrying", status)
-            raise ConfigEntryNotReady from err
-        except (
-            httpx.ConnectError,
-            httpx.TimeoutException,
-            TimeoutError,
-            OSError,
-            RuntimeError,
-        ) as err:
-            _LOGGER.warning("FanSync setup connect failed (%s); retrying", type(err).__name__)
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("FanSync setup connect failed details: %s", err)
-            raise ConfigEntryNotReady from err
+        await _async_connect(client)
         coordinator = FanSyncCoordinator(hass, client, entry)
         await coordinator.async_load_assumed()
-        # Apply options-driven fallback polling
-        secs = entry.options.get(OPTION_FALLBACK_POLL_SECS, DEFAULT_FALLBACK_POLL_SECS)
-        coordinator.update_interval = None if secs == 0 else timedelta(seconds=int(secs))
-        if secs != 0:
-            _LOGGER.info("FanSync fallback polling enabled interval=%ss", int(secs))
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            enable_push = getattr(client, "_enable_push", True)
-            _LOGGER.debug(
-                "setup interval=%s fallback_poll_s=%s verify_ssl=%s enable_push=%s",
-                coordinator.update_interval,
-                secs,
-                entry.data.get(CONF_VERIFY_SSL, True),
-                enable_push,
-            )
-
-        # Register a push callback if supported by the client
-        if hasattr(client, "set_status_callback"):
-
-            def _on_status(device_id: str, status: dict[str, object]) -> None:
-                # Merge pushed status for this device into the coordinator's mapping.
-                # device_id identifies the originating device so multi-device setups
-                # do not cross-contaminate each other's state.
-                did = device_id or getattr(client, "device_id", None) or "unknown"
-                current = coordinator.data or {}
-                merged: dict[str, dict[str, object]] = dict(current)
-                # Pushes may carry only the changed keys; merge into the cached
-                # snapshot so untouched registers (e.g. H04) are not lost.
-                previous = current.get(did)
-                device_status = dict(previous) if isinstance(previous, dict) else {}
-                device_status.update(status)
-                merged[did] = device_status
-                coordinator.record_observed_status(did, status, pushed=True)
-                coordinator.async_set_updated_data(merged)
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug("push merge d=%s keys=%s", did, list(status.keys()))
-
-            client.set_status_callback(_on_status)
-        # Perform first refresh with a guard; proceed even if it times out
-        try:
-            # Use a first-refresh guard equal to the configured WS timeout
-            try:
-                _val = client.ws_timeout_seconds()
-                if asyncio.iscoroutine(_val):
-                    _val = await _val
-                first_refresh_timeout = int(_val)
-            except Exception:
-                first_refresh_timeout = POLL_STATUS_TIMEOUT_SECS
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("initial refresh guard timeout_s=%d", first_refresh_timeout)
-            refresh_start = time.monotonic()
-            await asyncio.wait_for(
-                coordinator.async_config_entry_first_refresh(), first_refresh_timeout
-            )
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                data_now = coordinator.data
-                hydrated = len(data_now) if isinstance(data_now, dict) else 0
-                _LOGGER.debug(
-                    "initial refresh complete ms=%.0f devices=%d",
-                    (time.monotonic() - refresh_start) * 1000,
-                    hydrated,
-                )
-        except Exception as exc:  # pragma: no cover
-            # Log at INFO and let entities hydrate on next push/poll
+        coordinator.update_interval = _poll_interval(entry.options)
+        if coordinator.update_interval is not None:
             _LOGGER.info(
-                "Initial refresh deferred (%s); entities will update via push or next poll",
-                type(exc).__name__,
+                "FanSync fallback polling enabled interval=%ss",
+                int(coordinator.update_interval.total_seconds()),
             )
+
+        client.set_status_callback(coordinator.async_handle_push)
+        # A password changed while Home Assistant is running is first seen by
+        # the background reconnect. Starting the flow twice is harmless: Home
+        # Assistant keeps one reauthentication flow per entry.
+        client.set_auth_failed_callback(partial(entry.async_start_reauth, hass))
+        await _async_first_refresh(client, coordinator)
 
         # Users can hide a phantom light on lightless fans that still report a
         # light channel; this is per-device (see resolve_lightless_devices).
-        known_ids = _get_client_device_ids(client)
-        # Union of the user's explicit per-device option and devices the cloud
-        # itself marks lightless (properties.hideLightDimmer, see issue #199).
-        cloud_lightless = cloud_lightless_devices(client, known_ids)
-        lightless = resolve_lightless_devices(entry.options, known_ids) | cloud_lightless
+        device_ids = client.device_ids
+        options = _OptionsApplier(
+            client, coordinator, entry, cloud_lightless_devices(client, device_ids)
+        )
         # Remove any previously-registered light entities for now-lightless
         # devices so HA doesn't leave an orphaned "no longer provided" entity.
-        _remove_lightless_light_entities(hass, lightless)
+        _remove_lightless_light_entities(hass, options.lightless)
+
         # All platforms always load. The light platform creates entities only
         # for lit devices and adds/removes them in place when the lightless set
         # changes, so toggling "Light installed" never reloads the entry.
         platforms = list(PLATFORMS)
-
-        # Values last handed to the client, so an unrelated options change (e.g.
-        # toggling "Light installed") does not re-apply identical timeouts, which
-        # tears down and recreates the HTTP client, or log a no-op interval change.
-        applied_http = http_timeout if http_timeout is not None else DEFAULT_HTTP_TIMEOUT_SECS
-        applied_ws = ws_timeout if ws_timeout is not None else DEFAULT_WS_TIMEOUT_SECS
-
-        async def _async_options_updated(hass: HomeAssistant, updated_entry: ConfigEntry) -> None:
-            nonlocal lightless, applied_http, applied_ws
-            # Changing which devices are lightless adds/removes Light entities in
-            # place (light.py listens) and refreshes the per-fan switches.
-            new_lightless = (
-                resolve_lightless_devices(updated_entry.options, known_ids) | cloud_lightless
-            )
-            if new_lightless != lightless:
-                lightless = new_lightless
-                async_dispatcher_send(hass, lightless_signal(updated_entry.entry_id), new_lightless)
-
-            new_secs = updated_entry.options.get(
-                OPTION_FALLBACK_POLL_SECS, DEFAULT_FALLBACK_POLL_SECS
-            )
-            new_interval = None if new_secs == 0 else timedelta(seconds=int(new_secs))
-            if new_interval != coordinator.update_interval:
-                old = coordinator.update_interval
-                coordinator.update_interval = new_interval
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug("interval changed old=%s new=%s", old, new_interval)
-
-            # Apply timeout changes immediately, but only when they actually changed
-            http_t = updated_entry.options.get(
-                CONF_HTTP_TIMEOUT,
-                updated_entry.data.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS),
-            )
-            ws_t = updated_entry.options.get(
-                CONF_WS_TIMEOUT,
-                updated_entry.data.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS),
-            )
-            if (http_t, ws_t) == (applied_http, applied_ws):
-                return
-            try:
-                await hass.async_add_executor_job(client.apply_timeouts, http_t, ws_t)
-            except Exception as exc:  # pragma: no cover
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug("apply_timeouts failed: %s", exc)
-            else:
-                applied_http, applied_ws = http_t, ws_t
-
-        # Store runtime data in entry.runtime_data (modern pattern)
         entry.runtime_data = FanSyncRuntimeData(
             client=client,
             coordinator=coordinator,
             platforms=platforms,
         )
-        unsubscribe_options = entry.add_update_listener(_async_options_updated)
+        # Removed again on unload, and by Home Assistant if setup fails from
+        # here on: the entry object outlives a reload, so a listener left on it
+        # would keep acting for a client that has been disconnected.
+        entry.async_on_unload(entry.add_update_listener(options.async_apply))
 
         await hass.config_entries.async_forward_entry_setups(entry, platforms)
 
         # Update device registry now that entities (and their device entries) exist
         # This ensures device metadata (model, firmware, MAC) is visible in UI
-        coordinator._update_device_registry(_get_client_device_ids(client))
+        coordinator.update_device_registry(device_ids)
 
-        # Log connection success with device count at INFO, details at DEBUG
-        ids = _get_client_device_ids(client)
-        _LOGGER.info("FanSync connected: %d device(s)", len(ids))
+        _LOGGER.info("FanSync connected: %d device(s)", len(device_ids))
         if _LOGGER.isEnabledFor(logging.DEBUG):
-            _LOGGER.debug("connected device_ids=%s", ids)
+            _LOGGER.debug("connected device_ids=%s", device_ids)
         setup_complete = True
         return True
     finally:
         if not setup_complete:
-            if unsubscribe_options is not None:
-                try:
-                    unsubscribe_options()
-                except Exception as exc:
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug("options cleanup failed: %s", exc)
             try:
                 delattr(entry, "runtime_data")
             except AttributeError:
@@ -308,6 +277,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
             try:
                 await client.async_disconnect()
             except Exception as exc:
+                # Cleanup must not replace the error that failed the setup.
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("setup cleanup failed: %s", exc)
 
@@ -342,6 +312,6 @@ async def async_remove_config_entry_device(
     runtime = getattr(entry, "runtime_data", None)
     if not runtime:
         return False
-    known = set(_get_client_device_ids(runtime["client"]))
+    known = set(runtime["client"].device_ids)
     ours = {ident for domain, ident in device_entry.identifiers if domain == DOMAIN}
     return not (ours & known)

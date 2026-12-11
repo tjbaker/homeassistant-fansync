@@ -22,6 +22,10 @@ See: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.Mock.sid
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import json
 from unittest.mock import patch, AsyncMock
 
@@ -29,10 +33,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
+from tests.helpers import login_ok, mock_http_client
 
 
 def _lst_device_ok(device_id: str = "test_device") -> str:
@@ -47,17 +48,20 @@ def _lst_device_ok(device_id: str = "test_device") -> str:
 
 
 async def test_websocket_timeout_converts_to_timeout_error(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """Test that TimeoutError is converted to TimeoutError.
 
     This ensures consistent error handling across the codebase and prevents
     unexpected exceptions from propagating to Home Assistant's websocket API.
     """
-    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -74,9 +78,9 @@ async def test_websocket_timeout_converts_to_timeout_error(
         )()
 
         # Setup WebSocket mock
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("test_device")
             # Simulate timeout on subsequent recv
             while True:
@@ -102,17 +106,20 @@ async def test_websocket_timeout_converts_to_timeout_error(
 
 
 async def test_websocket_timeout_during_recv_in_get_status(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """Test WebSocket timeout during recv in get_status is handled gracefully.
 
     This simulates the real-world scenario where the cloud API is slow and
     the WebSocket recv operation times out while waiting for a response.
     """
-    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -129,9 +136,9 @@ async def test_websocket_timeout_during_recv_in_get_status(
         )()
 
         # Setup WebSocket mock
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("test_device")
             # First get_status times out - keep yielding timeouts
             while True:

@@ -12,10 +12,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+from homeassistant.core import HomeAssistant
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant import data_entry_flow
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from custom_components.fansync.const import (
     CONF_HTTP_TIMEOUT,
     CONF_WS_TIMEOUT,
@@ -23,7 +25,9 @@ from custom_components.fansync.const import (
 )
 
 
-async def test_config_flow_passes_default_timeouts(hass, ensure_fansync_importable):
+async def test_config_flow_passes_default_timeouts(
+    hass: HomeAssistant, ensure_fansync_importable: None
+) -> None:
     with (
         patch("custom_components.fansync.config_flow.FanSyncClient") as client_cls,
         patch("custom_components.fansync.FanSyncClient") as mock_setup,
@@ -48,7 +52,9 @@ async def test_config_flow_passes_default_timeouts(hass, ensure_fansync_importab
     assert kwargs.get("ws_timeout_s") == 30
 
 
-async def test_config_flow_passes_custom_timeouts(hass, ensure_fansync_importable):
+async def test_config_flow_passes_custom_timeouts(
+    hass: HomeAssistant, ensure_fansync_importable: None
+) -> None:
     with (
         patch("custom_components.fansync.config_flow.FanSyncClient") as client_cls,
         patch("custom_components.fansync.FanSyncClient") as mock_setup,
@@ -78,7 +84,7 @@ async def test_config_flow_passes_custom_timeouts(hass, ensure_fansync_importabl
     assert kwargs.get("ws_timeout_s") == 20
 
 
-async def test_options_flow_sets_timeouts_and_setup_uses_them(hass):
+async def test_options_flow_sets_timeouts_and_setup_uses_them(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -118,7 +124,7 @@ async def test_options_flow_sets_timeouts_and_setup_uses_them(hass):
     assert kwargs.get("ws_timeout_s") == 22
 
 
-async def test_options_update_listener_applies_timeouts_runtime(hass):
+async def test_options_update_listener_applies_timeouts_runtime(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -141,11 +147,11 @@ async def test_options_update_listener_applies_timeouts_runtime(hass):
         assert setup_kwargs.get("ws_timeout_s") is None
 
         # When options change, listener should apply timeouts at runtime
-        def _apply(ht, wt):  # side effect to mutate client state
+        def _apply(ht: Any, wt: Any) -> None:  # side effect to mutate client state
             client._http_timeout_s = ht
             client._ws_timeout_s = wt
 
-        client.apply_timeouts = MagicMock(side_effect=_apply)  # type: ignore[attr-defined]
+        client.apply_timeouts = MagicMock(side_effect=_apply)
         hass.config_entries.async_update_entry(
             entry,
             options={
@@ -156,12 +162,14 @@ async def test_options_update_listener_applies_timeouts_runtime(hass):
         )
         await hass.async_block_till_done()
 
-    client.apply_timeouts.assert_called_with(11, 21)  # type: ignore[attr-defined]
+    client.apply_timeouts.assert_called_with(11, 21)
     assert getattr(client, "_http_timeout_s", None) == 11
     assert getattr(client, "_ws_timeout_s", None) == 21
 
 
-async def test_options_update_listener_skips_unchanged_interval_and_timeouts(hass):
+async def test_options_update_listener_skips_unchanged_interval_and_timeouts(
+    hass: HomeAssistant,
+) -> None:
     """An options write that changes neither the poll interval nor the timeouts
     (e.g. toggling "Light installed") must not re-apply them: apply_timeouts
     recreates the HTTP client, and the interval log would be a no-op."""
@@ -184,13 +192,13 @@ async def test_options_update_listener_skips_unchanged_interval_and_timeouts(has
         coordinator = entry.runtime_data["coordinator"]
         interval_before = coordinator.update_interval
 
-        client.apply_timeouts = MagicMock()  # type: ignore[attr-defined]
+        client.apply_timeouts = MagicMock()
         # unrelated option added, interval and timeouts identical
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, "lightless_devices": ["dev1"]}
         )
         await hass.async_block_till_done()
-        client.apply_timeouts.assert_not_called()  # type: ignore[attr-defined]
+        client.apply_timeouts.assert_not_called()
         assert coordinator.update_interval == interval_before
 
         # interval changes alone: applied, timeouts still untouched
@@ -198,7 +206,7 @@ async def test_options_update_listener_skips_unchanged_interval_and_timeouts(has
             entry, options={**entry.options, OPTION_FALLBACK_POLL_SECS: 120}
         )
         await hass.async_block_till_done()
-        client.apply_timeouts.assert_not_called()  # type: ignore[attr-defined]
+        client.apply_timeouts.assert_not_called()
         assert coordinator.update_interval is not None
         assert coordinator.update_interval.total_seconds() == 120
 
@@ -207,9 +215,9 @@ async def test_options_update_listener_skips_unchanged_interval_and_timeouts(has
             entry, options={**entry.options, CONF_WS_TIMEOUT: 45}
         )
         await hass.async_block_till_done()
-        client.apply_timeouts.assert_called_once_with(20, 45)  # type: ignore[attr-defined]
+        client.apply_timeouts.assert_called_once_with(20, 45)
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, "lightless_devices": []}
         )
         await hass.async_block_till_done()
-        client.apply_timeouts.assert_called_once()  # type: ignore[attr-defined]
+        client.apply_timeouts.assert_called_once()

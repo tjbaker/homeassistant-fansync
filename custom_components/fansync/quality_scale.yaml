@@ -46,7 +46,7 @@ rules:
   
   dependency-transparency:
     status: done
-    comment: manifest.json specifies httpx and websockets>=12.0
+    comment: manifest.json specifies websockets>=13.0; httpx ships with Home Assistant core
   
   docs-actions:
     status: exempt
@@ -58,11 +58,11 @@ rules:
   
   docs-installation-instructions:
     status: done
-    comment: README provides HACS and manual installation with step-by-step instructions
+    comment: README provides Marketplace and manual installation with step-by-step instructions
   
   docs-removal-instructions:
     status: done
-    comment: README includes UI removal, HACS removal, and manual removal instructions
+    comment: README includes UI removal, Marketplace uninstall, and manual removal instructions
   
   entity-event-setup:
     status: done
@@ -97,8 +97,8 @@ rules:
   # ==========================================================================
   
   action-exceptions:
-    status: exempt
-    comment: No custom service actions; standard fan/light services handle exceptions per HA core
+    status: done
+    comment: A failed or timed-out write raises a translated HomeAssistantError (write_failed, write_timeout) from entity.py
   
   config-entry-unloading:
     status: done
@@ -161,16 +161,16 @@ rules:
     comment: README explains push-first updates with fallback polling and configurable intervals
   
   docs-examples:
-    status: in_progress
-    comment: Need to add automation examples (e.g., turn on fan when temperature exceeds threshold)
+    status: done
+    comment: README "Automation Examples" covers temperature, seasonal direction, Home Away and fault alerts
   
   docs-known-limitations:
     status: done
     comment: Troubleshooting section documents known limitations and network requirements
   
   docs-supported-devices:
-    status: in_progress
-    comment: Need to add list of compatible Fanimation fan models
+    status: done
+    comment: README "Supported Devices" lists the models the project has data on and how each is known
   
   docs-supported-functions:
     status: done
@@ -181,8 +181,8 @@ rules:
     comment: Extensive troubleshooting guide with diagnostics, common issues, and network debugging
   
   docs-use-cases:
-    status: in_progress
-    comment: Need to add use case examples illustrating integration scenarios
+    status: done
+    comment: README "Use Cases" section
   
   dynamic-devices:
     status: done
@@ -205,8 +205,8 @@ rules:
     comment: translations/en.json provides config flow, options flow, and error translations
   
   exception-translations:
-    status: in_progress
-    comment: Error messages in config_flow.py not yet translatable (use translation keys)
+    status: done
+    comment: Every HomeAssistantError raised to the user has a translation key (write_failed, write_timeout, light_hidden_by_app)
   
   icon-translations:
     status: exempt
@@ -217,12 +217,15 @@ rules:
     comment: Options flow allows reconfiguring timeouts and fallback polling interval
   
   repair-issues:
-    status: in_progress
-    comment: No repair flows implemented; could add for auth failures or connection issues
+    status: exempt
+    comment: The one condition a user can fix, a rejected login, uses the reauthentication flow; a cloud outage is not user-fixable
   
   stale-devices:
     status: in_progress
-    comment: No automatic device removal; devices persist until manually removed from account
+    comment: >-
+      A device the account no longer lists can be deleted from its device page
+      (async_remove_config_entry_device). It is not removed automatically: a
+      partial device list from the cloud would delete a user's entities.
   
   # ==========================================================================
   # Additional Considerations (Not part of formal quality scale)
@@ -247,10 +250,10 @@ rules:
     comment: Uses httpx (async HTTP) and websockets (async WebSocket); 100% async codebase
   
   inject-websession:
-    status: in_progress
-    comment: Client doesn't accept external httpx.AsyncClient session; creates its own
+    status: done
+    comment: The HTTP login uses Home Assistant's shared httpx.AsyncClient (get_async_client)
   
   strict-typing:
-    status: in_progress
-    comment: Type hints present but not using mypy --strict mode; some Any types remain
+    status: done
+    comment: The integration passes mypy --strict; the flags are set per module in pyproject.toml
 

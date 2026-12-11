@@ -66,6 +66,11 @@
         "name": "Luz superior"
       }
     },
+    "sensor": {
+      "error": {
+        "name": "Error"
+      }
+    },
     "switch": {
       "light_installed": {
         "name": "Luz instalada"
@@ -73,6 +78,17 @@
       "home_away": {
         "name": "Fuera de casa"
       }
+    }
+  },
+  "exceptions": {
+    "light_hidden_by_app": {
+      "message": "La aplicación de Fanimation marcó este ventilador como sin kit de luz. Cámbielo en la aplicación para recuperar la luz."
+    },
+    "write_failed": {
+      "message": "No se pudo enviar la orden a la nube de Fanimation ({error}). No se cambió nada."
+    },
+    "write_timeout": {
+      "message": "La nube de Fanimation no respondió a tiempo. Es posible que la orden no se haya aplicado."
     }
   }
 }

@@ -14,6 +14,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
 import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,17 +24,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
 @pytest.mark.asyncio
 async def test_profile_caching_success(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test successful profile caching during get_status."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides responses in order."""
         # Initial connection: login (id=1), lst_device (id=2)
         yield TimeoutError()  # no server greeting
@@ -67,7 +71,10 @@ async def test_profile_caching_success(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -106,12 +113,12 @@ async def test_profile_caching_success(
 
 @pytest.mark.asyncio
 async def test_profile_caching_no_profile_in_response(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that missing profile in response doesn't cause errors."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides responses in order."""
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
@@ -136,7 +143,10 @@ async def test_profile_caching_no_profile_in_response(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -169,12 +179,12 @@ async def test_profile_caching_no_profile_in_response(
 
 @pytest.mark.asyncio
 async def test_profile_caching_empty_profile(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that empty profile dict is handled correctly."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides responses in order."""
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
@@ -201,7 +211,10 @@ async def test_profile_caching_empty_profile(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -233,12 +246,12 @@ async def test_profile_caching_empty_profile(
 
 @pytest.mark.asyncio
 async def test_profile_caching_with_keyerror(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that KeyError during profile caching is handled gracefully."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
         yield json.dumps(
@@ -262,7 +275,10 @@ async def test_profile_caching_with_keyerror(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -290,12 +306,12 @@ async def test_profile_caching_with_keyerror(
 
 @pytest.mark.asyncio
 async def test_profile_caching_with_wrong_type(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that non-dict profile is ignored (not cached)."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
         yield json.dumps(
@@ -321,7 +337,10 @@ async def test_profile_caching_with_wrong_type(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -354,11 +373,13 @@ async def test_profile_caching_with_wrong_type(
 
 
 @pytest.mark.asyncio
-async def test_profile_caching_multiple_devices(hass: HomeAssistant, mock_websocket) -> None:
+async def test_profile_caching_multiple_devices(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that profiles are cached separately for different devices."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
         yield json.dumps({"response": "lst_device", "data": [{"device": "device_1"}], "id": 2})
@@ -394,7 +415,10 @@ async def test_profile_caching_multiple_devices(hass: HomeAssistant, mock_websoc
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -426,11 +450,13 @@ async def test_profile_caching_multiple_devices(hass: HomeAssistant, mock_websoc
 
 
 @pytest.mark.asyncio
-async def test_profile_caching_updates_existing(hass: HomeAssistant, mock_websocket) -> None:
+async def test_profile_caching_updates_existing(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that profile cache is updated if device profile changes."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
         yield json.dumps({"response": "lst_device", "data": [{"device": "test_device"}], "id": 2})
@@ -466,7 +492,10 @@ async def test_profile_caching_updates_existing(hass: HomeAssistant, mock_websoc
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -497,11 +526,13 @@ async def test_profile_caching_updates_existing(hass: HomeAssistant, mock_websoc
 
 
 @pytest.mark.asyncio
-async def test_profile_retrieval_returns_shallow_copy(hass: HomeAssistant, mock_websocket) -> None:
+async def test_profile_retrieval_returns_shallow_copy(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that device_profile() returns a shallow copy (top-level keys safe)."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
         yield json.dumps({"response": "lst_device", "data": [{"device": "test_device"}], "id": 2})
@@ -524,7 +555,10 @@ async def test_profile_retrieval_returns_shallow_copy(hass: HomeAssistant, mock_
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -557,12 +591,12 @@ async def test_profile_retrieval_returns_shallow_copy(hass: HomeAssistant, mock_
 
 @pytest.mark.asyncio
 async def test_profile_caching_exception_in_try_block(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that unexpected exceptions during profile caching are caught and logged."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
         yield json.dumps(
@@ -584,7 +618,10 @@ async def test_profile_caching_exception_in_try_block(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -602,7 +639,7 @@ async def test_profile_caching_exception_in_try_block(
         # Mock the _device_profile dict to raise an exception on assignment
         original_profile_dict = client._device_profile
 
-        def raise_on_setitem(self, key, value):
+        def raise_on_setitem(self: Any, key: Any, value: Any) -> None:
             raise RuntimeError("Simulated exception during profile caching")
 
         mock_profile_dict = MagicMock()
@@ -630,7 +667,7 @@ async def test_profile_caching_exception_in_try_block(
 @pytest.mark.asyncio
 async def test_profile_retrieval_nonexistent_device(hass: HomeAssistant) -> None:
     """Test that device_profile() returns empty dict for unknown device."""
-    client = FanSyncClient(hass, "e", "p", enable_push=False)
+    client = FanSyncClient(hass, "e", "p")
 
     # Request profile for device that was never cached
     profile = client.device_profile("nonexistent_device")

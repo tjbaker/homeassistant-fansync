@@ -12,34 +12,37 @@
 
 from __future__ import annotations
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
-class BaseClient:
+class BaseClient(FakeFanSyncClient):
     device_ids: list[str]
     device_id: str
     status: dict[str, int]
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status.update(data)
 
 
 class MetaSingleClient(BaseClient):
-    def __init__(self):
+    def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["alpha"]
         self.device_id = "alpha"
         self.status = {"H00": 1, "H02": 10}
@@ -54,23 +57,25 @@ class MetaSingleClient(BaseClient):
             }
         }
 
-    def device_profile(self, device_id: str):
+    def device_profile(self, device_id: str) -> dict[str, Any]:
         return self._profile.get(device_id, {})
 
 
 class MetaMissingClient(BaseClient):
-    def __init__(self):
+    def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["alpha"]
         self.device_id = "alpha"
         self.status = {"H00": 1}
-        self._profile = {"alpha": {}}  # missing module/esh keys
+        self._profile: dict[str, dict[str, Any]] = {"alpha": {}}  # missing module/esh keys
 
-    def device_profile(self, device_id: str):
+    def device_profile(self, device_id: str) -> dict[str, Any]:
         return self._profile.get(device_id, {})
 
 
 class MetaMultiClient(BaseClient):
-    def __init__(self):
+    def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["alpha", "beta"]
         self.device_id = "alpha"
         self.status = {"H00": 1}
@@ -93,11 +98,11 @@ class MetaMultiClient(BaseClient):
             },
         }
 
-    def device_profile(self, device_id: str):
+    def device_profile(self, device_id: str) -> dict[str, Any]:
         return self._profile.get(device_id, {})
 
 
-async def test_attributes_and_connections_single(hass: HomeAssistant):
+async def test_attributes_and_connections_single(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -116,6 +121,7 @@ async def test_attributes_and_connections_single(hass: HomeAssistant):
     fan_ent = next(
         e for e in e_registry.entities.values() if e.platform == "fansync" and e.domain == "fan"
     )
+    assert fan_ent.device_id is not None
     dev = d_registry.async_get(fan_ent.device_id)
     assert dev is not None
     assert dev.model == "OdynCustom-FDR1L2"
@@ -129,7 +135,7 @@ async def test_attributes_and_connections_single(hass: HomeAssistant):
     assert state.attributes.get("mac_address") == "aa:bb:cc:dd:ee:ff"
 
 
-async def test_missing_profile_fallbacks(hass: HomeAssistant):
+async def test_missing_profile_fallbacks(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -147,6 +153,7 @@ async def test_missing_profile_fallbacks(hass: HomeAssistant):
     fan_ent = next(
         e for e in e_registry.entities.values() if e.platform == "fansync" and e.domain == "fan"
     )
+    assert fan_ent.device_id is not None
     dev = d_registry.async_get(fan_ent.device_id)
     assert dev is not None
     assert dev.model == "FanSync"  # default
@@ -158,7 +165,7 @@ async def test_missing_profile_fallbacks(hass: HomeAssistant):
     assert "mac_address" not in state.attributes
 
 
-async def test_multi_device_isolation(hass: HomeAssistant):
+async def test_multi_device_isolation(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -181,6 +188,7 @@ async def test_multi_device_isolation(hass: HomeAssistant):
     ips = set()
     macs = set()
     for ent in fans:
+        assert ent.device_id is not None
         dev = d_registry.async_get(ent.device_id)
         assert dev is not None
         state = hass.states.get(ent.entity_id)

@@ -12,38 +12,33 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
 
 
 def _get_resp(status: dict[str, int], *, id_val: int) -> str:
     return json.dumps({"status": "ok", "response": "get", "id": id_val, "data": {"status": status}})
 
 
-async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket) -> None:
+async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test that async_get_status correctly matches responses by request ID."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides responses with matching and mismatched IDs."""
         # Initial connection
         yield TimeoutError()  # no server greeting
-        yield _login_ok()
-        yield _lst_device_ok("dev")
+        yield login_ok()
+        yield lst_device_ok("dev")
         # Wait for get request
         while len(mock_websocket.sent_requests) < 3:
             yield TimeoutError("waiting for get request")
@@ -59,7 +54,10 @@ async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket) ->
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

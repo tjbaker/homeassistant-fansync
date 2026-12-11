@@ -28,8 +28,13 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
 
+import httpx2
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, callback
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -40,6 +45,7 @@ from .const import (
     CONFIRM_RETRY_DELAY_SEC,
     DEVICE_ACK_GRACE_SEC,
     DEVICE_ACK_OK,
+    DOMAIN,
     KEY_LIGHT_POWER,
     KEY_POWER,
     KEY_UPLIGHT_POWER,
@@ -48,6 +54,40 @@ from .const import (
 )
 from .coordinator import FanSyncCoordinator
 from .device_utils import confirm_after_initial_delay, create_device_info, module_attrs
+
+
+def add_entities_when_reported(
+    entry: ConfigEntry,
+    coordinator: FanSyncCoordinator,
+    device_ids: Iterable[str],
+    key: str,
+    factory: Callable[[str], Entity],
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Create an entity per device as soon as its status contains ``key``.
+
+    Entities that exist only for devices reporting a register used to be
+    decided once, at platform setup. Setup deliberately continues when the
+    first status read fails, so a device whose first read was lost never got
+    them until the entry was reloaded. This checks at setup and again on every
+    coordinator update, and adds each entity once.
+    """
+    pending = [d for d in device_ids if d]
+
+    @callback
+    def _add_ready() -> None:
+        if not pending:
+            return
+        data = coordinator.data or {}
+        ready = [d for d in pending if key in (data.get(d) or {})]
+        if not ready:
+            return
+        for device_id in ready:
+            pending.remove(device_id)
+        async_add_entities(factory(device_id) for device_id in ready)
+
+    _add_ready()
+    entry.async_on_unload(coordinator.async_add_listener(_add_ready))
 
 
 class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
@@ -102,12 +142,7 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         and using that as the "before" snapshot let the next write confirm on a
         stale read that merely differed from the earlier request.
         """
-        reported = getattr(self.coordinator, "last_reported_status", None)
-        if not callable(reported):
-            return None
-        status = reported(self._device_id)
-        if not isinstance(status, Mapping):
-            return None
+        status = self.coordinator.last_reported_status(self._device_id)
         return coerce_status_int(status.get(key))
 
     def _record_reported(self, status: dict[str, object]) -> dict[str, object]:
@@ -116,11 +151,7 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         Returns the read as it should be used: the coordinator replaces values
         the cloud holds stale with the ones it has assumed.
         """
-        record = getattr(self.coordinator, "record_observed_status", None)
-        if not callable(record) or not isinstance(status, Mapping):
-            return status
-        shown = record(self._device_id, status)
-        return shown if isinstance(shown, dict) else status
+        return self.coordinator.record_observed_status(self._device_id, status)
 
     def _assume_if_acknowledged(self, payload: Mapping[str, int]) -> None:
         """Keep an unreported power write that the device itself acknowledged.
@@ -134,13 +165,9 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         """
         if not payload or any(key not in self.ASSUMABLE_KEYS for key in payload):
             return
-        ack = getattr(self.client, "last_device_ack", None)
-        assume = getattr(self.coordinator, "assume_applied", None)
-        if not callable(ack) or not callable(assume):
+        if self.client.last_device_ack(self._device_id) != DEVICE_ACK_OK:
             return
-        if ack(self._device_id) != DEVICE_ACK_OK:
-            return
-        assume(self._device_id, payload)
+        self.coordinator.assume_applied(self._device_id, payload)
         if self._logger.isEnabledFor(logging.DEBUG):
             self._logger.debug(
                 "optimism assumed d=%s values=%s device acknowledged, never reported",
@@ -170,8 +197,7 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         """True while a power-only write has no acknowledgement from the device yet."""
         if not payload or any(key not in self.ASSUMABLE_KEYS for key in payload):
             return False
-        ack = getattr(self.client, "last_device_ack", None)
-        return callable(ack) and ack(self._device_id) is None
+        return self.client.last_device_ack(self._device_id) is None
 
     def _schedule_guard_expiry(
         self, expires: float, payload: Mapping[str, int], *, may_extend: bool = True
@@ -211,9 +237,8 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
             # The coordinator cache still holds the optimistic values if the
             # device never pushed. Put the device-reported baseline back so the
             # state write below shows what the device actually holds.
-            reported = getattr(self.coordinator, "last_reported_status", None)
-            baseline = reported(self._device_id) if callable(reported) else {}
-            if isinstance(baseline, Mapping) and baseline:
+            baseline = self.coordinator.last_reported_status(self._device_id)
+            if baseline:
                 all_data = dict(self.coordinator.data or {})
                 current = all_data.get(self._device_id, {})
                 merged = dict(current) if isinstance(current, dict) else {}
@@ -341,6 +366,32 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
                 return pushed, True
         return status, False
 
+    def _revert_optimistic(
+        self, optimistic: Mapping[str, int], before: Mapping[str, object]
+    ) -> None:
+        """Take a failed write's values back out of the coordinator cache.
+
+        Only this device's written registers are touched, in the cache as it is
+        now: a write can wait a full WebSocket timeout before it fails, and
+        putting back a snapshot taken before it would discard every push that
+        arrived meanwhile, for this fan and the others. Each register returns
+        to what the device last reported, or to its value before the write
+        when the device has not reported it.
+        """
+        all_data = dict(self.coordinator.data or {})
+        current = all_data.get(self._device_id)
+        merged = dict(current) if isinstance(current, dict) else {}
+        for key in optimistic:
+            reported = self._device_value(key)
+            if reported is not None:
+                merged[key] = reported
+            elif key in before:
+                merged[key] = before[key]
+            else:
+                merged.pop(key, None)
+        all_data[self._device_id] = merged
+        self.coordinator.async_set_updated_data(all_data)
+
     async def _apply_with_optimism(
         self,
         optimistic: dict[str, int],
@@ -376,8 +427,11 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         self._confirmed_by_push = False  # Reset flag for new optimistic update
         try:
             await self.client.async_set(payload, device_id=self._device_id)
-        except RuntimeError as exc:
-            # Only revert on explicit failure; otherwise keep optimistic state
+        except (RuntimeError, TimeoutError, OSError, httpx2.HTTPError) as exc:
+            # The write was not acknowledged, so the requested state must not
+            # stay on screen. A timeout used to be let through: nothing then
+            # scheduled the guard expiry, and the requested value stayed in the
+            # coordinator cache until the next poll, or for good with polling off.
             # Clear guard first so revert is not ignored
             self._optimistic_until = None
             self._optimistic_predicate = None
@@ -392,14 +446,17 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
                     len(self._overlay),
                     type(exc).__name__,
                 )
-            self.coordinator.async_set_updated_data(all_previous)
-            raise
+            self._revert_optimistic(optimistic, prev_for_device)
+            timed_out = isinstance(exc, TimeoutError)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="write_timeout" if timed_out else "write_failed",
+                translation_placeholders={"error": type(exc).__name__},
+            ) from exc
         # A register just written to a new value is no longer assumed: this
         # write's own outcome decides what it holds. Done only once the write has
         # gone out, so a failed write leaves the assumption in place.
-        clear_assumed = getattr(self.coordinator, "clear_assumed_for_write", None)
-        if callable(clear_assumed):
-            clear_assumed(self._device_id, payload)
+        self.coordinator.clear_assumed_for_write(self._device_id, payload)
         status, ok = await self._retry_update_until(confirm_pred)
         if ok:
             # Drop the guard and overlays *before* publishing, so the state

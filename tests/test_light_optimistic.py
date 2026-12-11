@@ -12,15 +12,19 @@
 
 from __future__ import annotations
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant.common import MockConfigEntry
 
 
-class FailingLightClient:
-    def __init__(self, initially_on: bool = False):
+class FailingLightClient(FakeFanSyncClient):
+    def __init__(self, initially_on: bool = False) -> None:
+        super().__init__()
         # Include light keys so the light entity is created
         self.status = {
             "H00": 1 if initially_on else 0,  # power
@@ -46,7 +50,7 @@ class FailingLightClient:
         raise RuntimeError("boom")
 
 
-async def setup_entry_with_client(hass: HomeAssistant, client) -> MockConfigEntry:
+async def setup_entry_with_client(hass: HomeAssistant, client: Any) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -64,7 +68,7 @@ async def setup_entry_with_client(hass: HomeAssistant, client) -> MockConfigEntr
     return entry
 
 
-async def test_light_turn_on_reverts_on_error(hass: HomeAssistant):
+async def test_light_turn_on_reverts_on_error(hass: HomeAssistant) -> None:
     client = FailingLightClient(initially_on=False)
     await setup_entry_with_client(hass, client)
 
@@ -74,7 +78,7 @@ async def test_light_turn_on_reverts_on_error(hass: HomeAssistant):
     assert state.state == "off"
 
     # Attempt to turn on should raise and revert to previous state
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "light",
             "turn_on",
@@ -87,7 +91,7 @@ async def test_light_turn_on_reverts_on_error(hass: HomeAssistant):
     assert state.state == "off"
 
 
-async def test_light_turn_off_reverts_on_error(hass: HomeAssistant):
+async def test_light_turn_off_reverts_on_error(hass: HomeAssistant) -> None:
     client = FailingLightClient(initially_on=True)
     await setup_entry_with_client(hass, client)
 
@@ -97,7 +101,7 @@ async def test_light_turn_off_reverts_on_error(hass: HomeAssistant):
     assert state.state == "on"
 
     # Attempt to turn off should raise and revert to previous state
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "light",
             "turn_off",

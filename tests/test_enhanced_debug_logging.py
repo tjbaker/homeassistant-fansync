@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
 import json
 import logging
 import time
@@ -32,24 +35,23 @@ from custom_components.fansync.const import (
     KEY_PRESET,
     KEY_SPEED,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
+from tests.helpers import mock_http_client
 
 
 @pytest.fixture
-def mock_httpx_client():
-    """Mock httpx.Client for FanSyncClient."""
-    with patch("custom_components.fansync.client.httpx.Client") as mock_client_cls:
-        mock_instance = MagicMock()
-        mock_resp = Mock()
-        mock_resp.json.return_value = {"token": "test-token"}
-        mock_resp.raise_for_status = Mock()
-        mock_instance.post.return_value = mock_resp
-        mock_client_cls.return_value = mock_instance
+def mock_httpx_client() -> Generator[Any]:
+    """Mock Home Assistant's shared HTTP client for FanSyncClient."""
+    mock_instance = mock_http_client("test-token")
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_instance,
+    ):
         yield mock_instance
 
 
 @pytest.fixture
-def mock_websocket():
+def mock_websocket() -> Any:
     """Mock websockets.connect for FanSyncClient."""
     with patch(
         "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
@@ -64,7 +66,7 @@ def mock_websocket():
         mock_ws.__aenter__ = AsyncMock(return_value=mock_ws)
         mock_ws.__aexit__ = AsyncMock(return_value=None)
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator providing default responses."""
             yield TimeoutError()  # no server greeting
             yield json.dumps({"status": "ok", "response": "login", "id": 1})
@@ -89,15 +91,14 @@ def mock_websocket():
 
 async def test_config_flow_connection_error_logged(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
-):
+) -> None:
     """Test that config flow connection errors are logged at DEBUG level."""
-    import httpx
 
     with caplog.at_level(logging.DEBUG, logger="custom_components.fansync.config_flow"):
         with patch("custom_components.fansync.config_flow.FanSyncClient") as mock_client_cls:
             mock_client = AsyncMock()
-            # Use httpx.ConnectError to trigger specific cannot_connect error
-            mock_client.async_connect.side_effect = httpx.ConnectError("Connection refused")
+            # Use httpx2.ConnectError to trigger specific cannot_connect error
+            mock_client.async_connect.side_effect = httpx2.ConnectError("Connection refused")
             mock_client_cls.return_value = mock_client
 
             result = await hass.config_entries.flow.async_init(
@@ -119,26 +120,26 @@ async def test_config_flow_connection_error_logged(
     )
 
 
-async def test_options_flow_logging(hass: HomeAssistant, caplog: pytest.LogCaptureFixture):
+async def test_options_flow_logging(hass: HomeAssistant, caplog: pytest.LogCaptureFixture) -> None:
     """Test that options flow logs the poll interval setting."""
     from custom_components.fansync.config_flow import FanSyncOptionsFlowHandler
-    from homeassistant.data_entry_flow import FlowResult
 
     # Use a proper MockConfigEntry (HA 2026.1+)
     entry = MockConfigEntry(domain=DOMAIN, title="FanSync", data={})
     handler = FanSyncOptionsFlowHandler(entry)
 
     with caplog.at_level(logging.DEBUG, logger="custom_components.fansync.config_flow"):
-        result: FlowResult = await handler.async_step_init({"fallback_poll_seconds": 90})
+        result = await handler.async_step_init({"fallback_poll_seconds": 90})
 
     assert result["type"] == "create_entry"
     assert any("options poll interval set: 90" in record.message for record in caplog.records)
 
 
-async def test_options_flow_clamping_logged(hass: HomeAssistant, caplog: pytest.LogCaptureFixture):
+async def test_options_flow_clamping_logged(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
     """Test that options flow logs when values are clamped."""
     from custom_components.fansync.config_flow import FanSyncOptionsFlowHandler
-    from homeassistant.data_entry_flow import FlowResult
 
     # Use a proper MockConfigEntry (HA 2026.1+)
     entry = MockConfigEntry(domain=DOMAIN, title="FanSync", data={})
@@ -146,7 +147,7 @@ async def test_options_flow_clamping_logged(hass: HomeAssistant, caplog: pytest.
 
     with caplog.at_level(logging.DEBUG, logger="custom_components.fansync.config_flow"):
         # Try to set poll interval to 10 seconds (below minimum of 15)
-        result: FlowResult = await handler.async_step_init({"fallback_poll_seconds": 10})
+        result = await handler.async_step_init({"fallback_poll_seconds": 10})
 
     assert result["type"] == "create_entry"
     assert any(
@@ -157,9 +158,9 @@ async def test_options_flow_clamping_logged(hass: HomeAssistant, caplog: pytest.
 async def test_client_metadata_caching_logged(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
-    mock_httpx_client,
-    mock_websocket,
-):
+    mock_httpx_client: MagicMock,
+    mock_websocket: MagicMock,
+) -> None:
     """Test that device metadata caching is logged."""
     from custom_components.fansync.client import FanSyncClient
 
@@ -180,7 +181,7 @@ async def test_client_metadata_caching_logged(
 async def test_client_reconnect_logged(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
-):
+) -> None:
     """Test that client reconnect attempts are logged."""
     from custom_components.fansync.client import FanSyncClient
 
@@ -218,7 +219,7 @@ async def test_client_reconnect_logged(
 async def test_client_token_refresh_logged(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
-):
+) -> None:
     """Test that token refresh is logged."""
     from custom_components.fansync.client import FanSyncClient
 
@@ -226,12 +227,7 @@ async def test_client_token_refresh_logged(
     client._ws = None
     client._token = None  # Force token refresh
 
-    mock_http = MagicMock()
-    mock_resp = Mock()
-    mock_resp.json.return_value = {"token": "new-token"}
-    mock_resp.raise_for_status = Mock()
-    mock_http.post.return_value = mock_resp
-    client._http = mock_http
+    client._http = mock_http_client("new-token")
 
     mock_ws = MagicMock()
     mock_ws.send = AsyncMock()
@@ -261,13 +257,14 @@ async def test_client_token_refresh_logged(
 
 
 async def test_coordinator_poll_trigger_logged(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry
-):
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry: MockConfigEntry
+) -> None:
     """Test that coordinator poll trigger is logged."""
     from custom_components.fansync.coordinator import FanSyncCoordinator
 
     mock_client = AsyncMock()
     mock_client.device_ids = ["dev1"]
+    mock_client.last_push_monotonic = None
     mock_client.async_get_status.return_value = {KEY_POWER: 1, KEY_SPEED: 50}
 
     coordinator = FanSyncCoordinator(hass, mock_client, mock_config_entry)
@@ -284,8 +281,8 @@ async def test_coordinator_poll_trigger_logged(
 
 
 async def test_overlay_expiry_logged(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry
-):
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry: MockConfigEntry
+) -> None:
     """Test that overlay expiry is logged."""
     from custom_components.fansync.coordinator import FanSyncCoordinator
     from custom_components.fansync.fan import FanSyncFan
@@ -312,8 +309,8 @@ async def test_overlay_expiry_logged(
 
 
 async def test_fan_state_transition_logged(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry
-):
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry: MockConfigEntry
+) -> None:
     """Test that fan state transitions are logged."""
     from custom_components.fansync.coordinator import FanSyncCoordinator
     from custom_components.fansync.fan import FanSyncFan
@@ -362,8 +359,8 @@ async def test_fan_state_transition_logged(
 
 
 async def test_light_state_transition_logged(
-    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry
-):
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_config_entry: MockConfigEntry
+) -> None:
     """Test that light state transitions are logged."""
     from custom_components.fansync.coordinator import FanSyncCoordinator
     from custom_components.fansync.light import FanSyncLight
@@ -407,7 +404,7 @@ async def test_light_state_transition_logged(
 async def test_recv_loop_reconnect_logged(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
-):
+) -> None:
     """Test that reconnect log messages are formatted correctly."""
     # This test just ensures the logging code exists and formats correctly
     # A full integration test would require complex mocking of the recv loop timing

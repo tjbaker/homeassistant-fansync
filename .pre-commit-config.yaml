@@ -12,18 +12,21 @@
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.8
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: ["--fix"]
   - repo: https://github.com/psf/black
-    rev: 26.5.1
+    rev: 26.10.1
     hooks:
       - id: black
         args: ["--line-length", "100"]
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v3.28.0
+    rev: v4.20.1
     hooks:
       - id: commitizen
         name: commitizen check (conventional + 72-char)
         stages: [commit-msg]
+        # The hook's default arguments plus the subject length limit, which
+        # commitizen applies only when it is passed on the command line.
+        args: ["--allow-abort", "--message-length-limit", "72", "--commit-msg-file"]

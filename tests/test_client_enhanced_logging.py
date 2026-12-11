@@ -14,6 +14,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import asyncio
 import json
 from unittest.mock import AsyncMock, patch
@@ -21,11 +25,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import login_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
 
 
 def _lst_device_ok(device_id: str) -> str:
@@ -39,14 +40,17 @@ def _lst_device_ok(device_id: str) -> str:
 
 
 async def test_connection_retry_exhaustion_logs_error(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that retry exhaustion logs an ERROR message."""
     caplog.set_level("DEBUG")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -71,14 +75,17 @@ async def test_connection_retry_exhaustion_logs_error(
 
 
 async def test_device_list_failure_logs_error(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that device list fetch failure logs an ERROR."""
     caplog.set_level("ERROR")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -88,9 +95,9 @@ async def test_device_list_failure_logs_error(
         http.post.return_value.raise_for_status.return_value = None
 
         # Login succeeds but device list times out
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             raise TimeoutError("Device list timeout")
 
         mock_websocket.recv.side_effect = recv_generator()
@@ -107,14 +114,17 @@ async def test_device_list_failure_logs_error(
 
 
 async def test_json_parse_failure_logs_debug(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that JSON parse failures are logged at DEBUG level."""
     caplog.set_level("DEBUG")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -124,9 +134,9 @@ async def test_json_parse_failure_logs_debug(
         http.post.return_value.raise_for_status.return_value = None
 
         # Login succeeds, then send invalid JSON
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("dev")
             yield "not valid json {{"  # Invalid JSON
             while True:
@@ -150,14 +160,17 @@ async def test_json_parse_failure_logs_debug(
 
 
 async def test_device_list_timeout_logging(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test device list timeout is logged at ERROR and DEBUG levels."""
     caplog.set_level("DEBUG")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -167,9 +180,9 @@ async def test_device_list_timeout_logging(
         http.post.return_value.raise_for_status.return_value = None
 
         # Login succeeds but device list times out
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             raise TimeoutError("Device list timeout")
 
         mock_websocket.recv.side_effect = recv_generator()

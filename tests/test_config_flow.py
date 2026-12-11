@@ -28,7 +28,7 @@ from homeassistant.core import HomeAssistant
 DOMAIN = "fansync"
 
 
-async def test_show_form(hass: HomeAssistant):
+async def test_show_form(hass: HomeAssistant) -> None:
     """Show initial config form for the integration."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -37,7 +37,7 @@ async def test_show_form(hass: HomeAssistant):
     assert result["step_id"] == "user"
 
 
-async def test_create_entry(hass: HomeAssistant):
+async def test_create_entry(hass: HomeAssistant) -> None:
     """Create a config entry from user-provided credentials."""
     user_input = {"email": "user@example.com", "password": "pw", "verify_ssl": False}
     with (

@@ -19,6 +19,9 @@ writes the same option, so the two stay in sync.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import pytest
@@ -26,13 +29,14 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.const import OPTION_LIGHTLESS_DEVICES
 
 
-class MetaLightClient:
-    def __init__(self, device_ids: list[str], metadata: dict[str, dict] | None = None):
+class MetaLightClient(FakeFanSyncClient):
+    def __init__(self, device_ids: list[str], metadata: dict[str, dict] | None = None) -> None:
+        super().__init__()
         self.device_ids = list(device_ids)
         self.device_id = device_ids[0]
         self._metadata = metadata or {}
@@ -40,19 +44,19 @@ class MetaLightClient:
             d: {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 50} for d in device_ids
         }
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status_by_id.get(device_id or self.device_ids[0], {}))
 
-    async def async_set(self, data, *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status_by_id.get(device_id or self.device_id, {}).update(data)
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
     def device_metadata(self, device_id: str) -> dict:
@@ -74,13 +78,21 @@ async def _setup(hass: HomeAssistant, client: MetaLightClient, options: dict) ->
     return entry
 
 
-def _entity_id(hass: HomeAssistant, domain: str, device_id: str, suffix: str) -> str | None:
+def _entity_id_or_none(hass: HomeAssistant, domain: str, device_id: str, suffix: str) -> str | None:
     return er.async_get(hass).async_get_entity_id(
         domain, "fansync", f"fansync_{device_id}_{suffix}"
     )
 
 
-async def _call(hass: HomeAssistant, service: str, entity_id: str, client) -> None:
+def _entity_id(hass: HomeAssistant, domain: str, device_id: str, suffix: str) -> str:
+    entity_id = er.async_get(hass).async_get_entity_id(
+        domain, "fansync", f"fansync_{device_id}_{suffix}"
+    )
+    assert entity_id is not None, "entity was not created"
+    return entity_id
+
+
+async def _call(hass: HomeAssistant, service: str, entity_id: str, client: Any) -> None:
     with patch("custom_components.fansync.FanSyncClient", return_value=client):
         await hass.services.async_call("switch", service, {"entity_id": entity_id}, blocking=True)
         await hass.async_block_till_done()
@@ -108,7 +120,7 @@ async def test_turning_off_hides_that_fans_light_only(hass: HomeAssistant) -> No
     assert entry.options[OPTION_LIGHTLESS_DEVICES] == ["dev1"]
     assert hass.states.get(_entity_id(hass, "switch", "dev1", "light_installed")).state == "off"
     assert hass.states.get(_entity_id(hass, "switch", "dev2", "light_installed")).state == "on"
-    assert _entity_id(hass, "light", "dev1", "light") is None
+    assert _entity_id_or_none(hass, "light", "dev1", "light") is None
     assert _entity_id(hass, "light", "dev2", "light") is not None
 
 
@@ -117,7 +129,7 @@ async def test_turning_on_restores_the_light(hass: HomeAssistant) -> None:
     entry = await _setup(hass, client, options={OPTION_LIGHTLESS_DEVICES: ["dev1"]})
     switch = _entity_id(hass, "switch", "dev1", "light_installed")
     assert hass.states.get(switch).state == "off"
-    assert _entity_id(hass, "light", "dev1", "light") is None
+    assert _entity_id_or_none(hass, "light", "dev1", "light") is None
 
     await _call(hass, "turn_on", switch, client)
 
@@ -132,8 +144,9 @@ async def test_cloud_flagged_fan_is_off_and_cannot_be_turned_on(hass: HomeAssist
     switch = _entity_id(hass, "switch", "dev1", "light_installed")
     assert hass.states.get(switch).state == "off"
 
-    with pytest.raises(HomeAssistantError):
+    with pytest.raises(HomeAssistantError) as raised:
         await _call(hass, "turn_on", switch, client)
+    assert raised.value.translation_key == "light_hidden_by_app"
     # turning off a cloud-flagged fan records nothing; the flag already hides it
     await _call(hass, "turn_off", switch, client)
     assert OPTION_LIGHTLESS_DEVICES not in entry.options
@@ -159,7 +172,7 @@ async def test_toggle_does_not_reload_entry_or_disturb_the_fan(hass: HomeAssista
 
     with patch.object(hass.config_entries, "async_reload") as reload:
         await _call(hass, "turn_off", switch, client)
-        assert _entity_id(hass, "light", "dev1", "light") is None
+        assert _entity_id_or_none(hass, "light", "dev1", "light") is None
         assert hass.states.get("light.fansync_light") is None
         assert hass.states.get(switch).state == "off"
 
@@ -183,8 +196,8 @@ async def test_configure_form_path_is_also_in_place(hass: HomeAssistant) -> None
             entry, options={OPTION_LIGHTLESS_DEVICES: ["dev1", "dev2"]}
         )
         await hass.async_block_till_done()
-        assert _entity_id(hass, "light", "dev1", "light") is None
-        assert _entity_id(hass, "light", "dev2", "light") is None
+        assert _entity_id_or_none(hass, "light", "dev1", "light") is None
+        assert _entity_id_or_none(hass, "light", "dev2", "light") is None
         for did in ("dev1", "dev2"):
             assert (
                 hass.states.get(_entity_id(hass, "switch", did, "light_installed")).state == "off"
@@ -193,5 +206,5 @@ async def test_configure_form_path_is_also_in_place(hass: HomeAssistant) -> None
         hass.config_entries.async_update_entry(entry, options={OPTION_LIGHTLESS_DEVICES: ["dev2"]})
         await hass.async_block_till_done()
         assert _entity_id(hass, "light", "dev1", "light") is not None
-        assert _entity_id(hass, "light", "dev2", "light") is None
+        assert _entity_id_or_none(hass, "light", "dev2", "light") is None
         reload.assert_not_called()

@@ -14,11 +14,11 @@
 
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.const import CONF_EMAIL, CONF_PASSWORD, DOMAIN
 
@@ -109,7 +109,11 @@ async def test_reauth_flow_invalid_credentials(hass: HomeAssistant) -> None:
         mock_response = AsyncMock()
         mock_response.status_code = 401
         mock_client.async_connect = AsyncMock(
-            side_effect=httpx.HTTPStatusError("Auth failed", request=None, response=mock_response)
+            side_effect=httpx2.HTTPStatusError(
+                "Auth failed",
+                request=httpx2.Request("POST", "https://example.invalid"),
+                response=mock_response,
+            )
         )
         mock_client.async_disconnect = AsyncMock()
 

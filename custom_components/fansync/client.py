@@ -21,15 +21,21 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from http import HTTPStatus
 from typing import Any
 
-import httpx
+import httpx2
 import websockets
 import websockets.asyncio.client
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.httpx_client import get_async_client
+from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
+from websockets.version import version as WEBSOCKETS_VERSION
 
 from .const import (
+    API_SESSION_URL,
+    API_WS_URL,
     COMMAND_HISTORY_MAX,
     DEFAULT_HTTP_TIMEOUT_SECS,
     DEFAULT_WS_TIMEOUT_SECS,
@@ -53,10 +59,25 @@ from .metrics import ConnectionMetrics
 _LOGGER = logging.getLogger(__name__)
 
 
-class FanSyncConfigError(Exception):
-    """Non-retryable configuration error."""
+class _LoginRejected(RuntimeError):
+    """The cloud answered the WebSocket login with anything but ok."""
 
-    ...
+
+def _round_ms(value: float | None) -> float | None:
+    """Round a timing for display; a microsecond-precise figure is only noise."""
+    return None if value is None else round(value, 2)
+
+
+def is_auth_refusal(err: BaseException) -> bool:
+    """Whether the cloud refused the account's credentials.
+
+    Only these two statuses mean the password is wrong, and only they start
+    reauthentication. Any other HTTP error is the cloud's problem.
+    """
+    return isinstance(err, httpx2.HTTPStatusError) and err.response.status_code in (
+        HTTPStatus.UNAUTHORIZED,
+        HTTPStatus.FORBIDDEN,
+    )
 
 
 class FanSyncClient:
@@ -64,8 +85,7 @@ class FanSyncClient:
 
     Uses websockets library for native async WebSocket support.
     All operations run in the Home Assistant event loop without threading.
-    RuntimeError indicates transient remote failures; use FanSyncConfigError
-    for deterministic misconfiguration.
+    RuntimeError indicates transient remote failures.
     """
 
     def __init__(
@@ -75,7 +95,6 @@ class FanSyncClient:
         password: str,
         verify_ssl: bool = True,
         *,
-        enable_push: bool = True,
         http_timeout_s: int | float | None = None,
         ws_timeout_s: int | float | None = None,
     ):
@@ -83,11 +102,10 @@ class FanSyncClient:
         self.email = email
         self.password = password
         self.verify_ssl = verify_ssl
-        self._enable_push = enable_push
         self._http_timeout_s = http_timeout_s
         self._ws_timeout_s = ws_timeout_s
         self._ssl_context: ssl.SSLContext | None = None
-        self._http: httpx.Client | None = None
+        self._http: httpx2.AsyncClient | None = None
         # Using ClientConnection (concrete type) instead of ClientProtocol (abstract).
         # websockets.connect() returns ClientConnection, and mypy needs the concrete type.
         self._ws: websockets.asyncio.client.ClientConnection | None = None
@@ -97,8 +115,9 @@ class FanSyncClient:
         self._device_meta: dict[str, dict[str, Any]] = {}
         self._device_profile: dict[str, dict[str, Any]] = {}
         self._status_callback: Callable[[str, dict[str, Any]], None] | None = None
+        self._auth_failed_callback: Callable[[], None] | None = None
         self._running: bool = False
-        self._recv_task: asyncio.Task | None = None
+        self._recv_task: asyncio.Task[None] | None = None
         self._push_count: int = 0
         self._last_push_monotonic: float | None = None
         self._last_push_utc: str | None = None
@@ -111,6 +130,7 @@ class FanSyncClient:
         self._last_reconnect_utc: str | None = None
         self._last_recv_error: str | None = None
         self._last_recv_error_utc: str | None = None
+        self._last_recv_idle_utc: str | None = None
         self._command_history: list[dict[str, Any]] = []
         self._command_history_max = COMMAND_HISTORY_MAX
         # Message routing: map request ID to Future for async_get_status/async_set
@@ -138,6 +158,7 @@ class FanSyncClient:
         self._token_refresh_count: int = 0
         self._last_login_response: dict[str, Any] | None = None  # Last login response (sanitized)
         self._last_server_greeting: str | bytes | None = None  # Initial server frame before login
+        self._ws_phase = "connect"  # Where the first connection last was, for the failure log
         self._connection_failures: list[dict[str, Any]] = []
         self._max_failure_history = 10
 
@@ -189,45 +210,74 @@ class FanSyncClient:
         if len(self._command_history) > self._command_history_max:
             self._command_history.pop(0)
 
-    def _record_last_get(
+    def _record_last(
         self,
-        *,
-        device_id: str,
-        request_id: int | None,
-        success: bool,
-        latency_ms: float,
-        error_type: str | None = None,
-    ) -> None:
-        entry: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "request_id": request_id,
-            "success": success,
-            "latency_ms": round(latency_ms, 2),
-        }
-        if error_type:
-            entry["error_type"] = error_type
-        self._last_get_by_device[device_id] = entry
-
-    def _record_last_set(
-        self,
-        *,
+        command: str,
         device_id: str,
         keys: list[str],
         request_id: int | None,
-        success: bool,
         latency_ms: float,
-        error_type: str | None = None,
+        error_type: str | None,
     ) -> None:
-        entry: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "keys": keys,
-            "request_id": request_id,
-            "success": success,
-            "latency_ms": round(latency_ms, 2),
-        }
+        """Keep the latest get or set per device for the diagnostics download."""
+        entry: dict[str, Any] = {"timestamp": datetime.now(UTC).isoformat()}
+        if command == "set":
+            entry["keys"] = keys
+        entry["request_id"] = request_id
+        entry["success"] = error_type is None
+        entry["latency_ms"] = round(latency_ms, 2)
         if error_type:
             entry["error_type"] = error_type
-        self._last_set_by_device[device_id] = entry
+        last = self._last_set_by_device if command == "set" else self._last_get_by_device
+        last[device_id] = entry
+
+    def _record_outcome(
+        self,
+        command: str,
+        device_id: str,
+        keys: list[str],
+        request_id: int | None,
+        started: float,
+        error: Exception | None = None,
+    ) -> float:
+        """Record one finished get or set everywhere it is counted.
+
+        Returns the round-trip time in milliseconds, measured from `started`
+        on the monotonic clock.
+        """
+        latency_ms = (time.monotonic() - started) * 1000
+        if error is None:
+            self.metrics.record_command(success=True, latency_ms=latency_ms)
+        elif isinstance(error, TimeoutError):
+            self.metrics.record_timeout()
+        else:
+            self.metrics.record_command(success=False)
+        error_type = None if error is None else type(error).__name__
+        self._record_command_history(
+            command=command,
+            device_id=device_id,
+            keys=keys,
+            request_id=request_id,
+            success=error is None,
+            latency_ms=latency_ms,
+            error_type=error_type,
+        )
+        self._record_last(command, device_id, keys, request_id, latency_ms, error_type)
+        return latency_ms
+
+    @staticmethod
+    def _warn_if_slow(latency_ms: float, device_id: str) -> None:
+        if latency_ms <= SLOW_RESPONSE_WARNING_MS:
+            return
+        _LOGGER.warning(
+            "Slow response from FanSync cloud: %.1f seconds for device %s. "
+            "This indicates high latency in Fanimation's cloud service. "
+            "Commands still work but status updates may be delayed. "
+            "If timeouts persist, increase WebSocket timeout in Options, "
+            "though cloud delays may remain",
+            latency_ms / 1000,
+            device_id,
+        )
 
     def _extract_push_status(
         self, payload: dict[str, Any]
@@ -311,28 +361,30 @@ class FanSyncClient:
             ssl_context.verify_mode = ssl.CERT_NONE
         return ssl_context
 
-    def _create_http_client(self, timeout: httpx.Timeout | None) -> httpx.Client:
-        """Create HTTP client for API authentication.
+    def _ws_timeout(self) -> float:
+        """Effective timeout for one WebSocket operation."""
+        if self._ws_timeout_s is not None:
+            return float(self._ws_timeout_s)
+        return WS_FALLBACK_TIMEOUT_SEC
 
-        This is synchronous and performs blocking I/O internally
-        (httpx.Client creation loads SSL certificates via ssl.load_verify_locations),
-        so it must be called via hass.async_add_executor_job.
-        """
-        return httpx.Client(verify=self.verify_ssl, timeout=timeout)
-
-    def _http_login(self, url: str, headers: dict[str, str], json_data: dict[str, Any]) -> str:
-        """Perform HTTP login request (blocking I/O).
-
-        This performs blocking HTTP I/O and must be called via
-        hass.async_add_executor_job from async code.
-
-        Returns the authentication token.
-        """
+    async def _fetch_token(self) -> str:
+        """Log in over HTTP and return a session token."""
         if self._http is None:
             raise RuntimeError("HTTP client not initialized")
-        resp = self._http.post(url, headers=headers, json=json_data)
+        timeout_s = (
+            self._http_timeout_s if self._http_timeout_s is not None else DEFAULT_HTTP_TIMEOUT_SECS
+        )
+        resp = await self._http.post(
+            API_SESSION_URL,
+            headers={"Content-Type": "application/json", "charset": "utf-8"},
+            json={"email": self.email, "password": self.password},
+            timeout=float(timeout_s),
+        )
         resp.raise_for_status()
-        return resp.json()["token"]
+        token = resp.json()["token"]
+        if not isinstance(token, str):
+            raise RuntimeError("Login response carried no usable token")
+        return token
 
     async def _ws_recv_greeting(
         self, ws: websockets.asyncio.client.ClientConnection
@@ -352,36 +404,16 @@ class FanSyncClient:
         """Connect to FanSync cloud API and authenticate."""
         t0 = time.monotonic()
 
-        # HTTP authentication (run in executor to avoid blocking event loop)
+        self._http = get_async_client(self.hass, verify_ssl=self.verify_ssl)
         http_start = time.monotonic()
-        timeout = None
-        if self._http_timeout_s is not None:
-            timeout_value = float(self._http_timeout_s)
-            timeout = httpx.Timeout(
-                connect=timeout_value,
-                read=timeout_value,
-                write=timeout_value,
-                pool=timeout_value,
-            )
-
-        # Create HTTP client in thread pool (avoids blocking on SSL cert loading)
-        self._http = await self.hass.async_add_executor_job(self._create_http_client, timeout)
-
-        # Perform HTTP login in thread pool (blocking I/O)
-        url = "https://fanimation.apps.exosite.io/api:1/session"
-        headers = {"Content-Type": "application/json", "charset": "utf-8"}
-        json_data = {"email": self.email, "password": self.password}
-
         try:
-            token = await self.hass.async_add_executor_job(
-                self._http_login, url, headers, json_data
-            )
-            self._token = token
-            self._last_http_login_ms = (time.monotonic() - http_start) * 1000
+            token = await self._fetch_token()
         except Exception as exc:
             elapsed = (time.monotonic() - http_start) * 1000
             self._record_connection_failure("http_login", type(exc).__name__, elapsed)
             raise
+        self._token = token
+        self._last_http_login_ms = (time.monotonic() - http_start) * 1000
 
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug(
@@ -390,178 +422,15 @@ class FanSyncClient:
                 self.verify_ssl,
             )
 
-        # WebSocket connection with retries
         ws_start = time.monotonic()
-        ws_timeout = (
-            float(self._ws_timeout_s) if self._ws_timeout_s is not None else WS_FALLBACK_TIMEOUT_SEC
-        )
-
-        # Create SSL context in executor to avoid blocking event loop (cached after first call)
-        if self._ssl_context is None:
-            self._ssl_context = await self.hass.async_add_executor_job(self._create_ssl_context)
-
-        ws = None
-        last_ws_error: Exception | None = None
-        for attempt_idx in range(WS_LOGIN_RETRY_ATTEMPTS):
-            ws_phase = "connect"
-            ws_attempt_start = time.monotonic()
-            try:
-                # Track WebSocket handshake timing separately
-                ws_connect_start = time.monotonic()
-                ws = await asyncio.wait_for(
-                    websockets.connect(
-                        "wss://fanimation.apps.exosite.io/api:1/phone",
-                        ssl=self._ssl_context,
-                        compression=None,
-                    ),
-                    timeout=ws_timeout,
-                )
-                self._last_ws_connect_ms = (time.monotonic() - ws_connect_start) * 1000
-
-                # Type narrowing for mypy: websockets.connect() never returns None,
-                # it raises an exception on failure. This assert is purely for type checking
-                # and cannot fail at runtime (if it does, there's a bug in websockets library).
-                assert ws is not None
-
-                # Consume any server-initiated greeting before sending login.
-                # Some API versions send a greeting immediately after upgrade and
-                # will not respond to login until it is consumed.
-                ws_phase = "greeting_recv"
-                greeting = await self._ws_recv_greeting(ws)
-                if greeting is not None:
-                    _LOGGER.info("FanSync server sent greeting before login: %.200s", greeting)
-                    self._last_server_greeting = greeting
-                elif _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug(
-                        "no server greeting within %.0fs — proceeding with login",
-                        WS_GREETING_TIMEOUT_SEC,
-                    )
-
-                # Login - track send + response wait time
-                ws_login_start = time.monotonic()
-                ws_phase = "login_send"
-                await asyncio.wait_for(
-                    ws.send(
-                        json.dumps(
-                            {
-                                "id": WS_REQUEST_ID_LOGIN,
-                                "request": "login",
-                                "data": {"token": token},
-                            }
-                        )
-                    ),
-                    timeout=ws_timeout,
-                )
-                ws_phase = "login_recv"
-                raw = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
-                self._last_ws_login_wait_ms = (time.monotonic() - ws_login_start) * 1000
-
-                payload = json.loads(raw)
-                # Store sanitized login response for diagnostics
-                self._last_login_response = {
-                    "status": payload.get("status"),
-                    "response": payload.get("response"),
-                    "has_data": "data" in payload,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
-
-                if not (isinstance(payload, dict) and payload.get("status") == "ok"):
-                    raise RuntimeError("WebSocket login failed")
-                # Success!
-                self._last_ws_login_ms = (time.monotonic() - ws_start) * 1000
-                break
-            except Exception as exc:
-                last_ws_error = exc
-                elapsed = (time.monotonic() - ws_attempt_start) * 1000
-                self._record_connection_failure(
-                    "ws_login",
-                    type(exc).__name__,
-                    elapsed,
-                    attempt=attempt_idx + 1,
-                )
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug(
-                        "ws initial connect/login failed (%s), attempt %d/%d, phase=%s, "
-                        "elapsed_ms=%.0f",
-                        type(exc).__name__,
-                        attempt_idx + 1,
-                        WS_LOGIN_RETRY_ATTEMPTS,
-                        ws_phase,
-                        elapsed,
-                    )
-                if ws:
-                    try:
-                        await ws.close()
-                    except Exception as cleanup_exc:
-                        # Ignore errors during cleanup after failed connection attempt
-                        if _LOGGER.isEnabledFor(logging.DEBUG):
-                            _LOGGER.debug(
-                                "ws.close() cleanup failed (%s): %s",
-                                type(cleanup_exc).__name__,
-                                cleanup_exc,
-                            )
-                    ws = None
-                # Retry for transient errors
-                transient = isinstance(exc, TimeoutError | OSError)
-                if transient and (attempt_idx + 1 < WS_LOGIN_RETRY_ATTEMPTS):
-                    await asyncio.sleep(WS_LOGIN_RETRY_BACKOFF_SEC)
-                else:
-                    raise
-
-        if ws is None:
-            _LOGGER.error(
-                "WebSocket connection failed after %d attempts. "
-                "Check network connectivity and Fanimation cloud service status. "
-                "Last error: %s",
-                WS_LOGIN_RETRY_ATTEMPTS,
-                type(last_ws_error).__name__ if last_ws_error else "Unknown",
-            )
-            raise RuntimeError("WebSocket connection failed after retry attempts")
-
+        ws_timeout = self._ws_timeout()
+        ws = await self._ws_connect_with_retries(token, ws_timeout)
+        self._last_ws_login_ms = (time.monotonic() - ws_start) * 1000
         self._ws = ws
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug("ws connect+login ms=%.0f", self._last_ws_login_ms)
 
-        # List devices
-        try:
-            await asyncio.wait_for(
-                ws.send(json.dumps({"id": WS_REQUEST_ID_LIST_DEVICES, "request": "lst_device"})),
-                timeout=ws_timeout,
-            )
-            raw = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
-            payload = json.loads(raw)
-            devices = payload.get("data") or []
-        except Exception as exc:
-            _LOGGER.error("Failed to fetch device list: %s", type(exc).__name__)
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("Device list error details: %s", exc)
-            raise
-
-        # Build device list
-        _ids: list[str] = []
-        meta: dict[str, dict[str, Any]] = {}
-        for d in devices:
-            if isinstance(d, dict):
-                dev = d.get("device")
-                if isinstance(dev, str) and dev:
-                    _ids.append(dev)
-                    meta[dev] = d
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug(
-                            "device metadata cached: device_id=%s owner=%s",
-                            dev,
-                            d.get("owner", "unknown"),
-                        )
-
-        self._device_ids = _ids
-        self._device_id = _ids[0] if _ids else None
-        self._device_meta = meta
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            _LOGGER.debug(
-                "device discovery summary ids=%d meta=%d",
-                len(self._device_ids),
-                len(self._device_meta),
-            )
+        self._store_devices(await self._list_devices(ws, ws_timeout))
         self._running = True
         self.metrics.is_connected = True
 
@@ -583,6 +452,150 @@ class FanSyncClient:
         # This is required for both request/response routing via the Future-based
         # message routing system and for push updates from the server.
         self._recv_task = asyncio.create_task(self._recv_loop())
+
+    async def _ws_connect_with_retries(
+        self, token: str, ws_timeout: float
+    ) -> websockets.asyncio.client.ClientConnection:
+        """Open and log in a socket for the first connection, retrying transient errors."""
+        for attempt_idx in range(WS_LOGIN_RETRY_ATTEMPTS):
+            ws: websockets.asyncio.client.ClientConnection | None = None
+            self._ws_phase = "connect"
+            ws_attempt_start = time.monotonic()
+            try:
+                ws = await self._ws_open(ws_timeout)
+                self._last_ws_connect_ms = (time.monotonic() - ws_attempt_start) * 1000
+                await self._ws_login(ws, token, ws_timeout, reconnect=False)
+                return ws
+            except Exception as exc:
+                elapsed = (time.monotonic() - ws_attempt_start) * 1000
+                self._record_connection_failure(
+                    "ws_login",
+                    type(exc).__name__,
+                    elapsed,
+                    attempt=attempt_idx + 1,
+                )
+                if _LOGGER.isEnabledFor(logging.DEBUG):
+                    _LOGGER.debug(
+                        "ws initial connect/login failed (%s), attempt %d/%d, phase=%s, "
+                        "elapsed_ms=%.0f",
+                        type(exc).__name__,
+                        attempt_idx + 1,
+                        WS_LOGIN_RETRY_ATTEMPTS,
+                        self._ws_phase,
+                        elapsed,
+                    )
+                if ws is not None:
+                    await self._close_abandoned(ws)
+                # Retry for transient errors
+                transient = isinstance(exc, TimeoutError | OSError)
+                if not transient or attempt_idx + 1 >= WS_LOGIN_RETRY_ATTEMPTS:
+                    raise
+            await asyncio.sleep(WS_LOGIN_RETRY_BACKOFF_SEC)
+        raise RuntimeError("WebSocket connection failed after retry attempts")
+
+    async def _ws_open(self, ws_timeout: float) -> websockets.asyncio.client.ClientConnection:
+        """Open a socket to the cloud. The caller logs in and owns closing it."""
+        # Create SSL context in executor to avoid blocking event loop (cached after first call)
+        if self._ssl_context is None:
+            self._ssl_context = await self.hass.async_add_executor_job(self._create_ssl_context)
+        return await asyncio.wait_for(
+            websockets.connect(API_WS_URL, ssl=self._ssl_context, compression=None),
+            timeout=ws_timeout,
+        )
+
+    async def _ws_login(
+        self,
+        ws: websockets.asyncio.client.ClientConnection,
+        token: str | None,
+        ws_timeout: float,
+        *,
+        reconnect: bool,
+    ) -> None:
+        """Log in on a freshly opened socket. Raises _LoginRejected if it is refused."""
+        # Consume any server-initiated greeting before sending login. Some API
+        # versions send one immediately after upgrade and will not respond to
+        # login until it is consumed.
+        self._ws_phase = "greeting_recv"
+        greeting = await self._ws_recv_greeting(ws)
+        if greeting is not None:
+            self._last_server_greeting = greeting
+            if reconnect:
+                _LOGGER.debug("server greeting on reconnect: %.200s", greeting)
+            else:
+                _LOGGER.info("FanSync server sent greeting before login: %.200s", greeting)
+        elif not reconnect and _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "no server greeting within %.0fs — proceeding with login",
+                WS_GREETING_TIMEOUT_SEC,
+            )
+
+        login_start = time.monotonic()
+        self._ws_phase = "login_send"
+        request = {"id": WS_REQUEST_ID_LOGIN, "request": "login", "data": {"token": token}}
+        await asyncio.wait_for(ws.send(json.dumps(request)), timeout=ws_timeout)
+        self._ws_phase = "login_recv"
+        raw = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
+        self._last_ws_login_wait_ms = (time.monotonic() - login_start) * 1000
+
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise _LoginRejected("WebSocket login failed")
+        # Store sanitized login response for diagnostics
+        self._last_login_response = {
+            "status": payload.get("status"),
+            "response": payload.get("response"),
+            "has_data": "data" in payload,
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
+        if payload.get("status") != "ok":
+            raise _LoginRejected("WebSocket login failed")
+
+    async def _list_devices(
+        self, ws: websockets.asyncio.client.ClientConnection, ws_timeout: float
+    ) -> list[Any]:
+        """Ask the cloud for the account's devices on a logged-in socket."""
+        try:
+            await asyncio.wait_for(
+                ws.send(json.dumps({"id": WS_REQUEST_ID_LIST_DEVICES, "request": "lst_device"})),
+                timeout=ws_timeout,
+            )
+            raw = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
+            payload = json.loads(raw)
+            return payload.get("data") or []
+        except Exception as exc:
+            _LOGGER.error("Failed to fetch device list: %s", type(exc).__name__)
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug("Device list error details: %s", exc)
+            raise
+
+    def _store_devices(self, devices: list[Any]) -> None:
+        """Keep the ids and cloud metadata of the listed devices."""
+        _ids: list[str] = []
+        meta: dict[str, dict[str, Any]] = {}
+        for d in devices:
+            if not isinstance(d, dict):
+                continue
+            dev = d.get("device")
+            if not (isinstance(dev, str) and dev):
+                continue
+            _ids.append(dev)
+            meta[dev] = d
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug(
+                    "device metadata cached: device_id=%s owner=%s",
+                    dev,
+                    d.get("owner", "unknown"),
+                )
+
+        self._device_ids = _ids
+        self._device_id = _ids[0] if _ids else None
+        self._device_meta = meta
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "device discovery summary ids=%d meta=%d",
+                len(self._device_ids),
+                len(self._device_meta),
+            )
 
     async def async_disconnect(self) -> None:
         """Disconnect from FanSync cloud API."""
@@ -610,21 +623,13 @@ class FanSyncClient:
                     _LOGGER.debug("WebSocket close failed: %s: %s", type(exc).__name__, exc)
             self._ws = None
 
-        # Close HTTP client
-        if self._http:
-            try:
-                self._http.close()
-            except Exception as exc:
-                # Ignore errors closing HTTP client; log for diagnostics
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug("HTTP client close failed: %s: %s", type(exc).__name__, exc)
-            self._http = None
+        # The HTTP client is Home Assistant's shared one: release it, never close it.
+        self._http = None
 
     async def _recv_loop(self) -> None:
         """Background task to receive push updates from WebSocket."""
         timeout_errors = 0
         backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-        max_backoff_sec = WS_RECV_BACKOFF_MAX_SEC
 
         while self._running:
             ws = self._ws
@@ -633,11 +638,7 @@ class FanSyncClient:
                 continue
 
             try:
-                ws_timeout = (
-                    float(self._ws_timeout_s)
-                    if self._ws_timeout_s is not None
-                    else WS_FALLBACK_TIMEOUT_SEC
-                )
+                ws_timeout = self._ws_timeout()
                 raw = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
                 timeout_errors = 0
                 backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
@@ -725,42 +726,30 @@ class FanSyncClient:
                         self.hass.loop.call_soon(self._status_callback, push_device, pushed_status)
 
             except TimeoutError:
-                self._last_recv_error = "TimeoutError"
-                self._last_recv_error_utc = datetime.now(UTC).isoformat()
+                # Nothing arrived within the timeout. On a healthy connection that
+                # only means the fans were quiet, so it is not recorded as an error:
+                # a socket that has really closed raises ConnectionClosed instead.
+                self._last_recv_idle_utc = datetime.now(UTC).isoformat()
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug(
-                        "recv error=TimeoutError timeouts=%d backoff=%.1fs timeout_s=%.0f",
+                        "recv idle timeouts=%d backoff=%.1fs timeout_s=%.0f",
                         timeout_errors + 1,
                         backoff_sec,
                         ws_timeout,
                     )
                 timeout_errors += 1
                 if timeout_errors >= WS_RECV_TIMEOUT_ERROR_THRESHOLD:
-                    # Reconnect after consecutive timeouts
+                    # A quiet socket times out too, so this only reconnects when
+                    # the socket is no longer open. Idle is not a failure.
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug(
-                            "triggering reconnect after %d consecutive errors backoff=%.1fs",
+                            "checking connection after %d consecutive timeouts backoff=%.1fs",
                             timeout_errors,
                             backoff_sec,
                         )
-                    try:
-                        await self._ensure_ws_connected()
+                    backoff_sec, connected = await self._check_connection(backoff_sec)
+                    if connected:
                         timeout_errors = 0
-                        backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-                        self.metrics.record_reconnect()
-                        self._last_reconnect_utc = datetime.now(UTC).isoformat()
-                        if _LOGGER.isEnabledFor(logging.DEBUG):
-                            _LOGGER.debug("reconnect successful, backoff reset")
-                    except Exception as reconnect_err:
-                        if _LOGGER.isEnabledFor(logging.DEBUG):
-                            _LOGGER.debug(
-                                "reconnect failed: %s, backoff=%.1fs err=%s",
-                                type(reconnect_err).__name__,
-                                backoff_sec,
-                                reconnect_err,
-                            )
-                        await asyncio.sleep(backoff_sec)
-                        backoff_sec = min(max_backoff_sec, backoff_sec * 2)
                 else:
                     # Brief sleep before retry
                     await asyncio.sleep(WS_RECV_SLEEP_SEC)
@@ -771,30 +760,69 @@ class FanSyncClient:
                 self.metrics.record_websocket_error()
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("recv error=%s err=%s", type(err).__name__, err)
-                # Connection closed, trigger reconnect
-                try:
-                    await self._ensure_ws_connected()
+                # Connection closed, trigger reconnect. If the socket still reports
+                # open, nothing above waited: without a pause a receive that keeps
+                # failing would spin here without ever yielding and freeze the
+                # event loop.
+                backoff_sec, connected = await self._check_connection(
+                    backoff_sec, pause_if_open=True
+                )
+                if connected:
                     timeout_errors = 0
-                    backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-                    self.metrics.record_reconnect()
-                    self._last_reconnect_utc = datetime.now(UTC).isoformat()
-                except Exception as reconnect_err:
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug(
-                            "reconnect failed after recv error: %s backoff=%.1fs err=%s",
-                            type(reconnect_err).__name__,
-                            backoff_sec,
-                            reconnect_err,
-                        )
-                    await asyncio.sleep(backoff_sec)
-                    backoff_sec = min(max_backoff_sec, backoff_sec * 2)
 
         # Loop exited (client disconnected)
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug("_recv_loop exited (client disconnected)")
 
-    async def _ensure_ws_connected(self) -> None:
+    async def _check_connection(
+        self, backoff_sec: float, *, pause_if_open: bool = False
+    ) -> tuple[float, bool]:
+        """Reconnect if the socket has closed, for the receive loop.
+
+        Returns the back-off to use next and whether the connection is good.
+        A failed reconnect has already waited out the current back-off.
+        """
+        try:
+            reconnected = await self._ensure_ws_connected()
+        except Exception as reconnect_err:
+            # Whatever went wrong, the loop's answer is the same: wait and retry.
+            self._report_auth_failure(reconnect_err)
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug(
+                    "reconnect failed: %s backoff=%.1fs err=%s",
+                    type(reconnect_err).__name__,
+                    backoff_sec,
+                    reconnect_err,
+                )
+            await asyncio.sleep(backoff_sec)
+            return min(WS_RECV_BACKOFF_MAX_SEC, backoff_sec * 2), False
+        if reconnected:
+            self._record_reconnect()
+        elif pause_if_open:
+            await asyncio.sleep(WS_RECV_SLEEP_SEC)
+        return WS_RECV_BACKOFF_INITIAL_SEC, True
+
+    def _report_auth_failure(self, err: Exception) -> None:
+        """Tell the integration when a background reconnect was refused its login.
+
+        A command or a poll that hits the same refusal raises it to its caller,
+        which starts reauthentication. The receive loop has no caller, and with
+        fallback polling off nothing else would ever notice.
+        """
+        if is_auth_refusal(err) and self._auth_failed_callback is not None:
+            self.hass.loop.call_soon(self._auth_failed_callback)
+
+    def _record_reconnect(self) -> None:
+        self.metrics.record_reconnect()
+        self._last_reconnect_utc = datetime.now(UTC).isoformat()
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug("reconnect successful, backoff reset")
+
+    async def _ensure_ws_connected(self) -> bool:
         """Ensure the WebSocket is connected, serializing concurrent reconnects.
+
+        Returns True when this call reconnected, False when the socket was
+        already open (including when another caller reconnected it first).
 
         The fast path (already OPEN) returns without taking the lock. Otherwise a
         single reconnect runs under ``_reconnect_lock`` so that a background
@@ -802,13 +830,14 @@ class FanSyncClient:
         and orphan one of them.
         """
         if self._ws is not None and self._ws.state == State.OPEN:
-            return
+            return False
         async with self._reconnect_lock:
             # Re-check under the lock: another caller may have completed the
             # reconnect while we were waiting to acquire it.
             if self._ws is not None and self._ws.state == State.OPEN:
-                return
+                return False
             await self._reconnect()
+            return True
 
     async def _reconnect(self) -> None:
         """Reconnect and re-authenticate the WebSocket. Caller holds the lock."""
@@ -822,7 +851,7 @@ class FanSyncClient:
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("Error closing old WebSocket: %s: %s", type(exc).__name__, exc)
 
-        # Refresh token if needed (run in executor to avoid blocking event loop)
+        # Refresh token if needed
         if not self._token and self._http:
             self._token_refresh_count += 1
             if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -831,12 +860,7 @@ class FanSyncClient:
                     self._token_refresh_count,
                 )
             refresh_start = time.monotonic()
-            url = "https://fanimation.apps.exosite.io/api:1/session"
-            headers = {"Content-Type": "application/json", "charset": "utf-8"}
-            json_data = {"email": self.email, "password": self.password}
-            self._token = await self.hass.async_add_executor_job(
-                self._http_login, url, headers, json_data
-            )
+            self._token = await self._fetch_token()
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug(
                     "_ensure_ws_connected: token refresh ms=%.0f",
@@ -844,55 +868,22 @@ class FanSyncClient:
                 )
 
         # Reconnect WebSocket
-        ws_timeout = (
-            float(self._ws_timeout_s) if self._ws_timeout_s is not None else WS_FALLBACK_TIMEOUT_SEC
-        )
+        ws_timeout = self._ws_timeout()
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug("_ensure_ws_connected: reconnecting websocket timeout_s=%.0f", ws_timeout)
 
-        # Create SSL context in executor to avoid blocking event loop (cached after first call)
-        if self._ssl_context is None:
-            self._ssl_context = await self.hass.async_add_executor_job(self._create_ssl_context)
+        ws = await self._ws_open(ws_timeout)
 
-        ws = await asyncio.wait_for(
-            websockets.connect(
-                "wss://fanimation.apps.exosite.io/api:1/phone",
-                ssl=self._ssl_context,
-                compression=None,
-            ),
-            timeout=ws_timeout,
-        )
-
-        # Consume any server-initiated greeting before sending login (see async_connect)
-        greeting = await self._ws_recv_greeting(ws)
-        if greeting is not None:
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("server greeting on reconnect: %.200s", greeting)
-            self._last_server_greeting = greeting
-
-        # Login
-        await asyncio.wait_for(
-            ws.send(
-                json.dumps(
-                    {
-                        "id": WS_REQUEST_ID_LOGIN,
-                        "request": "login",
-                        "data": {"token": self._token},
-                    }
-                )
-            ),
-            timeout=ws_timeout,
-        )
-        raw = await asyncio.wait_for(ws.recv(), timeout=ws_timeout)
-        payload = json.loads(raw)
-        if not (isinstance(payload, dict) and payload.get("status") == "ok"):
-            # The token is likely expired or invalid. Drop it so the next
-            # reconnect re-authenticates via HTTP login (which yields a fresh
-            # token, or surfaces a 401 that the coordinator maps to reauth).
-            # Without this, _token is never cleared and the refresh branch above
-            # is dead — a reconnect after token expiry would loop forever.
-            self._token = None
-            raise RuntimeError("WebSocket login failed")
+        # Until login succeeds nothing else holds this socket. A rejected login,
+        # a timeout or a cancellation must close it here, or every failed
+        # reconnect attempt leaves one more open connection behind.
+        logged_in = False
+        try:
+            await self._login_reconnected(ws, ws_timeout)
+            logged_in = True
+        finally:
+            if not logged_in:
+                await self._close_abandoned(ws)
 
         self._ws = ws
         if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -901,6 +892,31 @@ class FanSyncClient:
                 (time.monotonic() - reconnect_start) * 1000,
             )
 
+    async def _login_reconnected(
+        self, ws: websockets.asyncio.client.ClientConnection, ws_timeout: float
+    ) -> None:
+        """Log in on a freshly reconnected socket. Raises if the login is not accepted."""
+        try:
+            await self._ws_login(ws, self._token, ws_timeout, reconnect=True)
+        except _LoginRejected:
+            # The token is likely expired or invalid. Drop it so the next
+            # reconnect re-authenticates via HTTP login (which yields a fresh
+            # token, or surfaces a 401 that the coordinator maps to reauth).
+            # Without this, _token is never cleared and the refresh branch in
+            # _reconnect is dead — a reconnect after token expiry would loop forever.
+            self._token = None
+            raise
+
+    async def _close_abandoned(self, ws: websockets.asyncio.client.ClientConnection) -> None:
+        """Close a socket that will not be used, without masking the error in flight."""
+        try:
+            await ws.close()
+        except Exception as exc:
+            # Best-effort cleanup on a path that is already failing: the login
+            # error being raised is the one that matters.
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug("Error closing abandoned WebSocket: %s: %s", type(exc).__name__, exc)
+
     async def _send_request(
         self,
         request_type: str,
@@ -908,9 +924,7 @@ class FanSyncClient:
         data: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], int]:
         """Send a request with retry logic and wait for response."""
-        ws_timeout = (
-            float(self._ws_timeout_s) if self._ws_timeout_s is not None else WS_FALLBACK_TIMEOUT_SEC
-        )
+        ws_timeout = self._ws_timeout()
 
         # Allocate a unique request ID
         async with self._request_id_lock:
@@ -951,7 +965,9 @@ class FanSyncClient:
                         timeout=ws_timeout,
                     )
                     break
-                except (OSError, RuntimeError, TimeoutError) as err:
+                except (OSError, RuntimeError, TimeoutError, ConnectionClosed) as err:
+                    # ConnectionClosed is none of the others: the socket can pass
+                    # the open check above and still close before the send lands.
                     # If it's the first attempt, try to force reconnect and retry
                     if attempt == 0:
                         if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -971,6 +987,9 @@ class FanSyncClient:
                         continue
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug("send retry failed (%s): %s", type(err).__name__, err)
+                    if isinstance(err, ConnectionClosed):
+                        # Callers handle RuntimeError as "the request did not go out".
+                        raise RuntimeError("WebSocket closed while sending") from err
                     raise
 
             # Wait for _recv_loop to fulfill the Future
@@ -1009,22 +1028,7 @@ class FanSyncClient:
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("profile cache failed for %s: %s", did, exc)
 
-            latency_ms = (time.monotonic() - t0) * 1000
-            self.metrics.record_command(success=True, latency_ms=latency_ms)
-            self._record_command_history(
-                command="get",
-                device_id=did,
-                keys=[],
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
-            self._record_last_get(
-                device_id=did,
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
+            latency_ms = self._record_outcome("get", did, [], request_id, t0)
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug(
                     "get rtt ms=%.0f device=%s id=%d",
@@ -1032,18 +1036,7 @@ class FanSyncClient:
                     did,
                     request_id,
                 )
-
-            # Warn about slow responses
-            if latency_ms > SLOW_RESPONSE_WARNING_MS:
-                _LOGGER.warning(
-                    "Slow response from FanSync cloud: %.1f seconds for device %s. "
-                    "This indicates high latency in Fanimation's cloud service. "
-                    "Commands still work but status updates may be delayed. "
-                    "If timeouts persist, increase WebSocket timeout in Options, "
-                    "though cloud delays may remain",
-                    latency_ms / 1000,
-                    did,
-                )
+            self._warn_if_slow(latency_ms, did)
 
             # Validate the response shape instead of indexing blindly: a malformed
             # or offline-device reply (no data.status dict) would otherwise raise
@@ -1059,42 +1052,10 @@ class FanSyncClient:
             return status
 
         except TimeoutError as exc:
-            self.metrics.record_timeout()
-            self._record_command_history(
-                command="get",
-                device_id=did,
-                keys=[],
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type="TimeoutError",
-            )
-            self._record_last_get(
-                device_id=did,
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type="TimeoutError",
-            )
+            self._record_outcome("get", did, [], request_id, t0, exc)
             raise TimeoutError(f"WebSocket recv timed out: {exc}") from exc
         except Exception as exc:
-            self.metrics.record_command(success=False)
-            self._record_command_history(
-                command="get",
-                device_id=did,
-                keys=[],
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type=type(exc).__name__,
-            )
-            self._record_last_get(
-                device_id=did,
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type=type(exc).__name__,
-            )
+            self._record_outcome("get", did, [], request_id, t0, exc)
             raise
 
     def _record_device_ack(self, request_id: object, status: object) -> None:
@@ -1119,6 +1080,7 @@ class FanSyncClient:
             raise RuntimeError("No device ID available")
 
         request_id: int | None = None
+        keys = sorted(data)
         try:
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug("set start d=%s keys=%s", did, list(data.keys()))
@@ -1126,24 +1088,7 @@ class FanSyncClient:
             payload, request_id = await self._send_request("set", did, data)
             self._last_set_request[did] = request_id
 
-            latency_ms = (time.monotonic() - t_total) * 1000
-            self.metrics.record_command(success=True, latency_ms=latency_ms)
-            self._record_command_history(
-                command="set",
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
-            self._record_last_set(
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
-
+            latency_ms = self._record_outcome("set", did, keys, request_id, t_total)
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug(
                     "set total rtt ms=%.0f device=%s id=%d",
@@ -1151,18 +1096,7 @@ class FanSyncClient:
                     did,
                     request_id,
                 )
-
-            # Warn about slow responses
-            if latency_ms > SLOW_RESPONSE_WARNING_MS:
-                _LOGGER.warning(
-                    "Slow response from FanSync cloud: %.1f seconds for device %s. "
-                    "This indicates high latency in Fanimation's cloud service. "
-                    "Commands still work but status updates may be delayed. "
-                    "If timeouts persist, increase WebSocket timeout in Options, "
-                    "though cloud delays may remain",
-                    latency_ms / 1000,
-                    did,
-                )
+            self._warn_if_slow(latency_ms, did)
 
             # Check if the acknowledgment contains updated status and trigger callback
             ack_data = payload.get("data")
@@ -1175,28 +1109,7 @@ class FanSyncClient:
                     self.hass.loop.call_soon(self._status_callback, did, ack_data["status"])
 
         except Exception as exc:
-            if isinstance(exc, TimeoutError):
-                self.metrics.record_timeout()
-            else:
-                self.metrics.record_command(success=False)
-            self._record_command_history(
-                command="set",
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t_total) * 1000,
-                error_type=type(exc).__name__,
-            )
-            latency_ms = (time.monotonic() - t_total) * 1000
-            self._record_last_set(
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=False,
-                latency_ms=latency_ms,
-                error_type=type(exc).__name__,
-            )
+            self._record_outcome("set", did, keys, request_id, t_total, exc)
             raise
 
     def apply_timeouts(
@@ -1206,33 +1119,12 @@ class FanSyncClient:
     ) -> None:
         """Apply timeout changes at runtime.
 
-        This method is synchronous and intended to be called via
-        hass.async_add_executor_job() from the event loop. It uses
-        synchronous httpx.Client.close() which is safe in this context.
+        Both are read when the next request is made, so there is nothing to
+        rebuild: the HTTP client is Home Assistant's shared one and takes its
+        timeout per request.
         """
         if http_timeout_s is not None:
             self._http_timeout_s = http_timeout_s
-            if self._http is not None:
-                try:
-                    # Using synchronous close() for httpx.Client (not AsyncClient).
-                    # In production, apply_timeouts() is called via hass.async_add_executor_job()
-                    # from __init__.py, so it runs in a thread pool where blocking is safe.
-                    # httpx.Client.close() is also non-blocking (just releases resources).
-                    self._http.close()
-                except Exception as exc:
-                    # Ignore errors closing previous HTTP client; log for diagnostics
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug(
-                            "Error closing previous HTTP client: %s: %s", type(exc).__name__, exc
-                        )
-                timeout_value = float(http_timeout_s)
-                timeout = httpx.Timeout(
-                    connect=timeout_value,
-                    read=timeout_value,
-                    write=timeout_value,
-                    pool=timeout_value,
-                )
-                self._http = httpx.Client(verify=self.verify_ssl, timeout=timeout)
         if ws_timeout_s is not None:
             self._ws_timeout_s = ws_timeout_s
         if _LOGGER.isEnabledFor(logging.DEBUG):
@@ -1252,6 +1144,11 @@ class FanSyncClient:
             return list(self._device_ids)
         return [d for d in [self._device_id] if d]
 
+    @property
+    def last_push_monotonic(self) -> float | None:
+        """When the last push arrived, on the monotonic clock; None before the first."""
+        return self._last_push_monotonic
+
     def device_metadata(self, device_id: str) -> dict[str, Any]:
         return dict(self._device_meta.get(device_id, {}))
 
@@ -1260,6 +1157,10 @@ class FanSyncClient:
 
     def set_status_callback(self, callback: Callable[[str, dict[str, Any]], None]) -> None:
         self._status_callback = callback
+
+    def set_auth_failed_callback(self, callback: Callable[[], None]) -> None:
+        """Register what to call when a background reconnect's login is refused."""
+        self._auth_failed_callback = callback
 
     def ws_timeout_seconds(self) -> int:
         """Expose effective WebSocket timeout for coordinators."""
@@ -1297,13 +1198,12 @@ class FanSyncClient:
             # Environment info
             "environment": {
                 "python_version": sys.version.split()[0],
-                "websockets_version": websockets.__version__,
-                "httpx_version": httpx.__version__,
+                "websockets_version": WEBSOCKETS_VERSION,
+                "httpx_version": httpx2.__version__,
             },
             # Configuration
             "configuration": {
                 "verify_ssl": self.verify_ssl,
-                "enable_push": self._enable_push,
                 "http_timeout_s": self._http_timeout_s,
                 "ws_timeout_s": self._ws_timeout_s,
                 "http_timeout_effective_s": (
@@ -1327,9 +1227,9 @@ class FanSyncClient:
                 "last_reconnect_utc": self._last_reconnect_utc,
                 "last_recv_error": self._last_recv_error,
                 "last_recv_error_utc": self._last_recv_error_utc,
+                "last_recv_idle_utc": self._last_recv_idle_utc,
             },
             "push": {
-                "enabled": self._enable_push,
                 "updates_received": self.metrics.push_updates_received,
                 "last_push_age_s": last_push_age_s,
                 "last_push_utc": self._last_push_utc,
@@ -1342,10 +1242,13 @@ class FanSyncClient:
             "command_history": list(self._command_history),
             # Connection timing (granular breakdown)
             "connection_timing": {
-                "last_http_login_ms": self._last_http_login_ms,
-                "last_ws_connect_ms": self._last_ws_connect_ms,  # WebSocket handshake only
-                "last_ws_login_wait_ms": self._last_ws_login_wait_ms,  # Login response wait
-                "last_ws_login_ms": self._last_ws_login_ms,  # Total connect + login
+                "last_http_login_ms": _round_ms(self._last_http_login_ms),
+                # WebSocket handshake only
+                "last_ws_connect_ms": _round_ms(self._last_ws_connect_ms),
+                # Login response wait
+                "last_ws_login_wait_ms": _round_ms(self._last_ws_login_wait_ms),
+                # Total connect + login, the wait for a server greeting included
+                "last_ws_login_ms": _round_ms(self._last_ws_login_ms),
                 "token_refresh_count": self._token_refresh_count,
             },
             # Token metadata (no secrets)

@@ -12,9 +12,8 @@
 
 from __future__ import annotations
 
-import asyncio  # noqa: F401  retained as a module-level patch seam for tests
 import logging
-import time  # noqa: F401  retained as a module-level patch seam for tests
+from typing import Any
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
 from homeassistant.config_entries import ConfigEntry
@@ -23,14 +22,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import FanSyncClient
 from .const import (
-    CONFIRM_INITIAL_DELAY_SEC,  # noqa: F401  retained as a patch seam for tests
-    DOMAIN,
     KEY_DIRECTION,
     KEY_POWER,
     KEY_PRESET,
     KEY_SPEED,
     PRESET_MODES,
     clamp_percentage,
+    entity_unique_id,
 )
 from .coordinator import FanSyncCoordinator
 from .device_utils import cloud_no_direction_devices
@@ -49,23 +47,19 @@ async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
+) -> None:
     runtime_data = entry.runtime_data
     coordinator: FanSyncCoordinator = runtime_data["coordinator"]
     client: FanSyncClient = runtime_data["client"]
     # Create one Fan entity per device ID
-    device_ids = getattr(client, "device_ids", []) or [client.device_id]
+    device_ids = client.device_ids
     # Devices the cloud marks as not reversible (properties.hideFanDirection,
     # see issue #228) do not get a direction control.
     no_direction = cloud_no_direction_devices(client, device_ids)
-    entities: list[FanSyncFan] = []
-    for did in device_ids:
-        if not did:
-            continue
-        entities.append(
-            FanSyncFan(coordinator, client, did, supports_direction=did not in no_direction)
-        )
-    async_add_entities(entities)
+    async_add_entities(
+        FanSyncFan(coordinator, client, did, supports_direction=did not in no_direction)
+        for did in device_ids
+    )
 
 
 BASE_FEATURES = (
@@ -92,7 +86,7 @@ class FanSyncFan(FanSyncOptimisticEntity, FanEntity):
         supports_direction: bool = True,
     ):
         super().__init__(coordinator, client, device_id)
-        self._attr_unique_id = f"{DOMAIN}_{self._device_id}_fan"
+        self._attr_unique_id = entity_unique_id(self._device_id, "fan")
         self._supports_direction = supports_direction
         if not supports_direction:
             self._attr_supported_features = BASE_FEATURES
@@ -121,7 +115,7 @@ class FanSyncFan(FanSyncOptimisticEntity, FanEntity):
         self,
         percentage: int | None = None,
         preset_mode: str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         optimistic = {KEY_POWER: 1}
         payload: dict[str, int] = {}
@@ -170,7 +164,7 @@ class FanSyncFan(FanSyncOptimisticEntity, FanEntity):
             payload[KEY_SPEED] = int(speed)
         return payload
 
-    async def async_turn_off(self, **kwargs) -> None:
+    async def async_turn_off(self, **kwargs: Any) -> None:
         # Power alone, never with a speed: on some fans a speed write turns the
         # fan on and would undo the off in the same message (issue #249).
         optimistic = {KEY_POWER: 0}

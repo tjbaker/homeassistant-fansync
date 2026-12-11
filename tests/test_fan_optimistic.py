@@ -12,39 +12,43 @@
 
 from __future__ import annotations
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.const import KEY_DIRECTION, KEY_POWER
 from custom_components.fansync.coordinator import FanSyncCoordinator
 from custom_components.fansync.fan import FanSyncFan
 
 
-class FailingClient:
-    def __init__(self):
+class FailingClient(FakeFanSyncClient):
+    def __init__(self) -> None:
+        super().__init__()
         # Start with fan on at 20%, forward, normal preset
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "optimistic-fail"
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         # Simulate backend failure
         raise RuntimeError("boom")
 
 
-async def setup_entry_with_client(hass: HomeAssistant, client) -> MockConfigEntry:
+async def setup_entry_with_client(hass: HomeAssistant, client: Any) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -62,7 +66,7 @@ async def setup_entry_with_client(hass: HomeAssistant, client) -> MockConfigEntr
     return entry
 
 
-async def test_set_percentage_reverts_on_error(hass: HomeAssistant):
+async def test_set_percentage_reverts_on_error(hass: HomeAssistant) -> None:
     client = FailingClient()
     await setup_entry_with_client(hass, client)
 
@@ -70,7 +74,7 @@ async def test_set_percentage_reverts_on_error(hass: HomeAssistant):
     state = hass.states.get("fan.fansync_fan")
     assert state.attributes.get("percentage") == 20
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "fan",
             "set_percentage",
@@ -84,7 +88,7 @@ async def test_set_percentage_reverts_on_error(hass: HomeAssistant):
     assert state.attributes.get("percentage") == 20
 
 
-async def test_set_direction_reverts_on_error(hass: HomeAssistant):
+async def test_set_direction_reverts_on_error(hass: HomeAssistant) -> None:
     client = FailingClient()
     await setup_entry_with_client(hass, client)
 
@@ -92,7 +96,7 @@ async def test_set_direction_reverts_on_error(hass: HomeAssistant):
     state = hass.states.get("fan.fansync_fan")
     assert state.attributes.get("direction") == "forward"
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "fan",
             "set_direction",
@@ -106,7 +110,9 @@ async def test_set_direction_reverts_on_error(hass: HomeAssistant):
     assert state.attributes.get("direction") == "forward"
 
 
-async def test_optimistic_guard_uses_device_status(hass: HomeAssistant, mock_config_entry) -> None:
+async def test_optimistic_guard_uses_device_status(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
     mock_client = AsyncMock()
     mock_client.device_ids = ["dev1", "dev2"]
 
@@ -125,6 +131,8 @@ async def test_optimistic_guard_uses_device_status(hass: HomeAssistant, mock_con
     with patch.object(FanSyncFan, "async_write_ha_state", return_value=None):
         fan._handle_coordinator_update()
 
+    # Read through vars(): the checker has narrowed both attributes to the
+    # values assigned above and would call the second assert unreachable.
     assert fan._confirmed_by_push is True
-    assert fan._optimistic_until is None
-    assert fan._optimistic_predicate is None
+    assert vars(fan)["_optimistic_until"] is None
+    assert vars(fan)["_optimistic_predicate"] is None

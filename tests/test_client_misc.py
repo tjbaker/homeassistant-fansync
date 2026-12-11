@@ -22,34 +22,32 @@ See: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.Mock.sid
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
-def _login_ok():
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
-
-
-def _get_frame(status: dict[str, int]):
+def _get_frame(status: dict[str, int]) -> str:
     return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
 
 
-async def test_recv_task_created_even_without_push(hass: HomeAssistant, mock_websocket):
-    """Test that recv task is created even when enable_push=False (needed for request/response)."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+async def test_recv_task_created_on_connect(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
+    """The recv task is created on connect; request/response routing needs it."""
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -58,10 +56,10 @@ async def test_recv_task_created_even_without_push(hass: HomeAssistant, mock_web
         http.post.return_value.json.return_value = {"token": "t"}
         http.post.return_value.raise_for_status.return_value = None
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
@@ -73,17 +71,19 @@ async def test_recv_task_created_even_without_push(hass: HomeAssistant, mock_web
 
         try:
             # Recv task is always created (required for request/response routing)
-            # even when enable_push=False
             assert c._recv_task is not None
         finally:
             # Clean up
             await c.async_disconnect()
 
 
-async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket):
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -93,10 +93,10 @@ async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket):
         http.post.return_value.raise_for_status.return_value = None
 
         # Generator that provides non-get frames then times out
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Provide non-get frames, then timeout (no get response ever comes)
             for i in range(5):
                 yield json.dumps({"status": "ok", "response": "evt", "data": {"x": i}})
@@ -121,11 +121,16 @@ async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket):
             await c.async_disconnect()
 
 
-async def test_push_ignores_irrelevant_frames(hass: HomeAssistant, mock_websocket):
+async def test_push_ignores_irrelevant_frames(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     seen: list[dict[str, int]] = []
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -134,11 +139,11 @@ async def test_push_ignores_irrelevant_frames(hass: HomeAssistant, mock_websocke
         http.post.return_value.json.return_value = {"token": "t"}
         http.post.return_value.raise_for_status.return_value = None
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator for recv loop with irrelevant frames."""
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # These should be ignored by recv loop
             yield json.dumps({"status": "ok", "response": "login"})
             yield json.dumps({"status": "ok", "response": "get", "data": {"status": {"H00": 1}}})

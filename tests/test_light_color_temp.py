@@ -20,16 +20,17 @@ confirmed preset values are used as the capability signal. Known Corke models
 add two observed presets, 2700 and 3500 K, and use a five-step profile.
 """
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "fansync"
 
 
 async def test_color_temp_supported_when_device_reports_h04(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A device reporting H04 gets COLOR_TEMP mode with the observed preset bounds."""
     mock_client.status = {
@@ -62,7 +63,7 @@ async def test_color_temp_supported_when_device_reports_h04(
 
 
 async def test_color_temp_supported_when_device_reports_h04_as_string(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A string H04 value still enables COLOR_TEMP mode."""
     mock_client.status = {
@@ -91,7 +92,7 @@ async def test_color_temp_supported_when_device_reports_h04_as_string(
 
 
 async def test_color_temp_display_normalizes_integral_float_h04(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """An integral float H04 value displays the device's current preset."""
     mock_client.status = {
@@ -121,7 +122,7 @@ async def test_color_temp_display_normalizes_integral_float_h04(
 
 
 async def test_corke_model_exposes_five_color_temp_presets(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A Corke model exposes all five presets observed on the live device."""
     mock_client.profile = {"esh": {"model": "Corke36-FD6R1L5"}}
@@ -152,7 +153,7 @@ async def test_corke_model_exposes_five_color_temp_presets(
     assert state.attributes.get("color_temp_kelvin") == 3500
 
     assert mock_client._status_callback is not None
-    mock_client._status_callback("test-device", {"H00": 1})
+    mock_client.push_status("test-device", {"H00": 1})
     await hass.async_block_till_done()
     assert hass.states.get("light.fansync_light").attributes.get("color_temp_kelvin") == 3500
 
@@ -169,7 +170,7 @@ async def test_corke_model_exposes_five_color_temp_presets(
 
 
 async def test_late_corke_profile_upgrades_existing_light(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A profile learned after setup upgrades a Corke light to five presets."""
     mock_client.status = {
@@ -209,7 +210,7 @@ async def test_late_corke_profile_upgrades_existing_light(
 
 
 async def test_color_temp_unsupported_when_device_omits_h04(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A device that never reports H04 stays BRIGHTNESS-only (fixed-temperature light)."""
     # mock_client's default status has no H04.
@@ -230,7 +231,7 @@ async def test_color_temp_unsupported_when_device_omits_h04(
 
 
 async def test_color_temp_unsupported_when_device_reports_off_preset_h04(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A device reporting an off-preset H04 value stays BRIGHTNESS-only."""
     mock_client.status = {
@@ -260,7 +261,7 @@ async def test_color_temp_unsupported_when_device_reports_off_preset_h04(
 
 
 async def test_turn_on_snaps_requested_kelvin_to_nearest_preset(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A requested kelvin between two presets snaps to the nearer one and reaches the device."""
     mock_client.status = {
@@ -299,7 +300,7 @@ async def test_turn_on_snaps_requested_kelvin_to_nearest_preset(
 
 
 async def test_turn_on_confirms_when_device_returns_string_h04(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A string H04 status confirms the optimistic color-temperature update."""
     mock_client.status = {
@@ -343,7 +344,9 @@ async def test_turn_on_confirms_when_device_returns_string_h04(
     assert mock_client.async_get_status.await_count == 1
 
 
-async def _setup_light(hass: HomeAssistant, mock_client, unique_id: str) -> MockConfigEntry:
+async def _setup_light(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, unique_id: str
+) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="FanSync",
@@ -357,7 +360,7 @@ async def _setup_light(hass: HomeAssistant, mock_client, unique_id: str) -> Mock
 
 
 async def test_off_preset_push_does_not_downgrade_resolved_color_temp(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """Once CCT support is resolved, a transient off-preset H04 must not remove it.
 
@@ -379,7 +382,7 @@ async def test_off_preset_push_does_not_downgrade_resolved_color_temp(
     assert state is not None
     assert state.attributes.get("supported_color_modes") == ["color_temp"]
 
-    mock_client._status_callback("test-device", {"H04": 0})
+    mock_client.push_status("test-device", {"H04": 0})
     await hass.async_block_till_done()
 
     state = hass.states.get("light.fansync_light")
@@ -392,7 +395,7 @@ async def test_off_preset_push_does_not_downgrade_resolved_color_temp(
 
 
 async def test_late_h04_upgrades_light_without_device_profile(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A light set up before H04 was reported gains CCT support when it appears.
 
@@ -407,7 +410,7 @@ async def test_late_h04_upgrades_light_without_device_profile(
     assert state is not None
     assert state.attributes.get("supported_color_modes") == ["brightness"]
 
-    mock_client._status_callback("test-device", {"H04": 5000})
+    mock_client.push_status("test-device", {"H04": 5000})
     await hass.async_block_till_done()
 
     state = hass.states.get("light.fansync_light")
@@ -416,7 +419,7 @@ async def test_late_h04_upgrades_light_without_device_profile(
 
 
 async def test_shared_getter_keeps_bool_status_semantics(
-    hass: HomeAssistant, mock_client, patch_client
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
 ) -> None:
     """A JSON boolean register still coerces like an int for non-Kelvin keys."""
     mock_client.status = {"H00": 1, "H02": 41, "H06": 0, "H01": 0, "H0B": 0, "H0C": 100}
@@ -424,7 +427,7 @@ async def test_shared_getter_keeps_bool_status_semantics(
 
     assert hass.states.get("light.fansync_light").state == "off"
 
-    mock_client._status_callback("test-device", {"H0B": True})
+    mock_client.push_status("test-device", {"H0B": True})
     await hass.async_block_till_done()
 
     assert hass.states.get("light.fansync_light").state == "on"

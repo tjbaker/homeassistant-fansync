@@ -32,8 +32,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import FanSyncClient
@@ -41,12 +41,13 @@ from .const import (
     DOMAIN,
     KEY_HOME_AWAY,
     OPTION_LIGHTLESS_DEVICES,
+    entity_unique_id,
     lightless_signal,
     resolve_lightless_devices,
 )
 from .coordinator import FanSyncCoordinator
 from .device_utils import cloud_lightless_devices, create_device_info
-from .entity import FanSyncOptimisticEntity
+from .entity import FanSyncOptimisticEntity, add_entities_when_reported
 
 # Light installed only writes config; Home Away writes go through the client,
 # which serializes its own requests.
@@ -61,20 +62,22 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     client: FanSyncClient = entry.runtime_data["client"]
-    device_ids = [d for d in (getattr(client, "device_ids", []) or [client.device_id]) if d]
+    device_ids = client.device_ids
     cloud_lightless = cloud_lightless_devices(client, device_ids)
     entities: list[SwitchEntity] = [
         FanSyncLightInstalledSwitch(entry, client, did, cloud_lightless=did in cloud_lightless)
         for did in device_ids
     ]
-    coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
-    data = coordinator.data or {}
-    entities.extend(
-        FanSyncHomeAwaySwitch(coordinator, client, did)
-        for did in device_ids
-        if KEY_HOME_AWAY in (data.get(did) or {})
-    )
     async_add_entities(entities)
+    coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
+    add_entities_when_reported(
+        entry,
+        coordinator,
+        device_ids,
+        KEY_HOME_AWAY,
+        lambda did: FanSyncHomeAwaySwitch(coordinator, client, did),
+        async_add_entities,
+    )
 
 
 class FanSyncHomeAwaySwitch(FanSyncOptimisticEntity, SwitchEntity):
@@ -96,7 +99,7 @@ class FanSyncHomeAwaySwitch(FanSyncOptimisticEntity, SwitchEntity):
         self, coordinator: FanSyncCoordinator, client: FanSyncClient, device_id: str
     ) -> None:
         super().__init__(coordinator, client, device_id)
-        self._attr_unique_id = f"{DOMAIN}_{device_id}_home_away"
+        self._attr_unique_id = entity_unique_id(device_id, "home_away")
 
     @property
     def is_on(self) -> bool:
@@ -144,7 +147,7 @@ class FanSyncLightInstalledSwitch(SwitchEntity):
         self._client = client
         self._device_id = device_id
         self._cloud_lightless = cloud_lightless
-        self._attr_unique_id = f"{DOMAIN}_{device_id}_light_installed"
+        self._attr_unique_id = entity_unique_id(device_id, "light_installed")
 
     async def async_added_to_hass(self) -> None:
         # The option change is applied in place (no reload), so refresh on the
@@ -186,8 +189,7 @@ class FanSyncLightInstalledSwitch(SwitchEntity):
         """Treat this fan as having a light again; the reload restores its Light entity."""
         if self._cloud_lightless:
             raise HomeAssistantError(
-                "The Fanimation app marked this fan as having no light kit "
-                "(hideLightDimmer); change it there to restore the light."
+                translation_domain=DOMAIN, translation_key="light_hidden_by_app"
             )
         self._write_lightless(add=False)
 

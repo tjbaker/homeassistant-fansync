@@ -12,15 +12,18 @@
 
 from __future__ import annotations
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
-class LightPresenceClient:
-    def __init__(self):
+class LightPresenceClient(FakeFanSyncClient):
+    def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["with_light", "no_light"]
         self.device_id = "with_light"
         self.status_by_id = {
@@ -28,23 +31,23 @@ class LightPresenceClient:
             "no_light": {"H00": 1, "H02": 30, "H06": 0, "H01": 0},
         }
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         if device_id is None:
             return dict(self.status_by_id[self.device_id])
         return dict(self.status_by_id.get(device_id, {}))
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         did = device_id or self.device_id
         self.status_by_id[did].update(data)
 
 
-async def test_only_devices_with_light_create_light_entities(hass: HomeAssistant):
+async def test_only_devices_with_light_create_light_entities(hass: HomeAssistant) -> None:
     client = LightPresenceClient()
     entry = MockConfigEntry(
         domain="fansync",

@@ -12,6 +12,7 @@
 
 """Tests for device registry updates when profile data arrives."""
 
+from pytest_homeassistant.common import MockConfigEntry
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,7 +22,9 @@ from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.coordinator import FanSyncCoordinator
 
 
-async def test_device_registry_updated_on_refresh(hass: HomeAssistant, mock_config_entry) -> None:
+async def test_device_registry_updated_on_refresh(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
     """Test that device registry is updated when profile data arrives."""
     # Create a mock client with profile data
     client = MagicMock(spec=FanSyncClient)
@@ -59,7 +62,9 @@ async def test_device_registry_updated_on_refresh(hass: HomeAssistant, mock_conf
     assert "test_device_123" in coordinator.data
 
 
-async def test_device_registry_multi_device_update(hass: HomeAssistant, mock_config_entry) -> None:
+async def test_device_registry_multi_device_update(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
     """Test that device registry handles multiple devices correctly."""
     # Create a mock client with multiple devices
     client = MagicMock(spec=FanSyncClient)

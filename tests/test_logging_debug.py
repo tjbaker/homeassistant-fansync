@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 import asyncio
 import logging
 import time
@@ -19,34 +22,33 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.fan import FanSyncFan
 
 
-class LogClient:
-    def __init__(self):
+class LogClient(FakeFanSyncClient):
+    def __init__(self) -> None:
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_ids = ["dev"]
         self.device_id = "dev"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id=None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data, *, device_id=None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status.update(data)
-        # Provide ack-with-status behavior
-        return dict(self.status)
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 
@@ -69,7 +71,7 @@ async def test_fan_emits_debug_logs(hass: HomeAssistant, caplog: pytest.LogCaptu
     await setup(hass, client)
 
     class FakeMonotonic:
-        def __init__(self, t: float):
+        def __init__(self, t: float) -> None:
             self.t = t
 
         def __call__(self) -> float:
@@ -79,7 +81,7 @@ async def test_fan_emits_debug_logs(hass: HomeAssistant, caplog: pytest.LogCaptu
     fake_monotonic = FakeMonotonic(base)
 
     with (
-        patch("custom_components.fansync.fan.time.monotonic", side_effect=fake_monotonic),
+        patch("custom_components.fansync.entity.time.monotonic", side_effect=fake_monotonic),
         patch.object(
             FanSyncFan,
             "_retry_update_until",

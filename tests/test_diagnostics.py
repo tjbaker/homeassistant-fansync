@@ -12,17 +12,22 @@
 
 """Tests for FanSync diagnostics."""
 
+from collections.abc import Generator
+import httpx2
 import asyncio
 import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.const import DOMAIN
 from custom_components.fansync.diagnostics import async_get_config_entry_diagnostics
 from custom_components.fansync.metrics import ConnectionMetrics
+from tests.fakes import FakeFanSyncClient
+from tests.helpers import mock_http_client
 
 
 async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
@@ -59,7 +64,6 @@ async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -110,28 +114,30 @@ async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
     coordinator.update_interval = None
     coordinator.last_update_success = True
     coordinator.last_exception = None
-    coordinator._last_update_start_utc = "2026-02-05T00:00:00+00:00"
-    coordinator._last_update_end_utc = "2026-02-05T00:00:01+00:00"
-    coordinator._last_update_trigger = "manual"
-    coordinator._last_update_timeout_devices = []
-    coordinator._last_update_device_count = 1
-    coordinator._last_update_success_utc = "2026-02-05T00:00:01+00:00"
-    coordinator._last_update_duration_ms = 123.4
-    coordinator._last_poll_mismatch_keys = {"test_device_123": ["H00"]}
-    coordinator._last_poll_mismatch_history = [
-        {
-            "timestamp_utc": "2026-02-05T00:00:01+00:00",
-            "device_count": 1,
-            "mismatch_keys": {"test_device_123": ["H00"]},
-        }
-    ]
-    coordinator._status_history = [
-        {
-            "timestamp_utc": "2026-02-05T00:00:01+00:00",
-            "device_count": 1,
-            "summary": {"test_device_123": {"fan": {"power": 1}, "light": {"power": 0}}},
-        }
-    ]
+    coordinator.diagnostics_data.return_value = {
+        "last_update_start_utc": "2026-02-05T00:00:00+00:00",
+        "last_update_end_utc": "2026-02-05T00:00:01+00:00",
+        "last_update_trigger": "manual",
+        "last_update_timeout_devices": [],
+        "last_update_device_count": 1,
+        "last_update_success_utc": "2026-02-05T00:00:01+00:00",
+        "last_update_duration_ms": 123.4,
+        "last_poll_mismatch_keys": {"test_device_123": ["H00"]},
+        "last_poll_mismatch_history": [
+            {
+                "timestamp_utc": "2026-02-05T00:00:01+00:00",
+                "device_count": 1,
+                "mismatch_keys": {"test_device_123": ["H00"]},
+            }
+        ],
+        "status_history": [
+            {
+                "timestamp_utc": "2026-02-05T00:00:01+00:00",
+                "device_count": 1,
+                "summary": {"test_device_123": {"fan": {"power": 1}, "light": {"power": 0}}},
+            }
+        ],
+    }
     coordinator.data = {"test_device_123": {"H00": 1, "H02": 50}}
 
     # Set up entry.runtime_data
@@ -164,16 +170,16 @@ async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
     assert diagnostics["coordinator"]["last_update_success"] is True
     assert diagnostics["coordinator"]["device_count"] == 1
     assert diagnostics["coordinator"]["last_update_trigger"] == "manual"
-    assert diagnostics["coordinator"]["last_poll_mismatch_keys"]["test_device_123"] == ["H00"]
+    assert diagnostics["coordinator"]["last_poll_mismatch_keys"]["device_1"] == ["H00"]
     assert diagnostics["coordinator"]["status_history"][0]["device_count"] == 1
 
     # Verify raw protocol values survive into the snapshot (issue #189: without
     # them, user-supplied diagnostics cannot show which undecoded key changed)
-    snapshot = diagnostics["coordinator"]["status_snapshot"]["test_device_123"]
+    snapshot = diagnostics["coordinator"]["status_snapshot"]["device_1"]
     assert snapshot["raw"] == {"H00": 1, "H02": 50}
 
     # Verify device IDs
-    assert "test_device_123" in diagnostics["device_ids"]
+    assert "device_1" in diagnostics["device_ids"]
 
     # Verify connection metrics
     metrics_data = diagnostics["metrics"]
@@ -194,8 +200,8 @@ async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
     assert len(analysis["recommendations"]) > 0
 
     # Verify device profiles
-    assert "test_device_123" in diagnostics["device_profiles"]
-    profile = diagnostics["device_profiles"]["test_device_123"]
+    assert "device_1" in diagnostics["device_profiles"]
+    profile = diagnostics["device_profiles"]["device_1"]
     assert profile["esh"]["model"] == "TestFan 3000"
     assert profile["module"]["firmware_version"] == "1.2.3"
     # MAC address should be masked for privacy
@@ -236,7 +242,6 @@ async def test_diagnostics_warns_on_poor_connection(hass: HomeAssistant) -> None
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -344,7 +349,6 @@ async def test_diagnostics_handles_disconnected_state(hass: HomeAssistant) -> No
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -428,7 +432,6 @@ async def test_diagnostics_handles_no_data(hass: HomeAssistant) -> None:
             },
             "configuration": {
                 "verify_ssl": True,
-                "enable_push": True,
                 "http_timeout_s": None,
                 "ws_timeout_s": None,
             },
@@ -513,7 +516,7 @@ async def test_diagnostics_includes_granular_timing(hass: HomeAssistant) -> None
     mock_ws.state.name = "OPEN"
 
     # Generator for recv responses
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield _login_ok()
         yield _lst_device_ok()
@@ -525,7 +528,10 @@ async def test_diagnostics_includes_granular_timing(hass: HomeAssistant) -> None
     mock_ws.close = AsyncMock()
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -620,7 +626,7 @@ async def test_diagnostics_redacts_device_metadata(hass: HomeAssistant) -> None:
     entry.runtime_data = {"client": client, "coordinator": coordinator, "platforms": ["fan"]}
 
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
-    meta = diagnostics["device_metadata"]["test_device_123"]
+    meta = diagnostics["device_metadata"]["device_1"]
     assert meta["owner"] == "**REDACTED**"
     assert meta["token"] == "**REDACTED**"
     assert meta["device"] == "x"
@@ -651,3 +657,31 @@ async def test_client_diagnostics_extended_fields(hass: HomeAssistant) -> None:
 
     for future in client._pending_requests.values():
         future.cancel()
+
+
+async def test_diagnostics_include_real_coordinator_polling_data(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient
+) -> None:
+    """A real coordinator's polling history reaches the diagnostics download."""
+    entry = MockConfigEntry(
+        domain="fansync",
+        title="FanSync",
+        data={"email": "u@e.com", "password": "p", "verify_ssl": True},
+        unique_id="diag-real-coordinator",
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+
+    coordinator = diagnostics["coordinator"]
+    assert coordinator["last_update_success"] is True
+    assert coordinator["last_exception"] is None
+    assert coordinator["last_update_device_count"] == 1
+    assert coordinator["last_update_trigger"] is not None
+    assert coordinator["last_update_success_utc"] is not None
+    assert coordinator["last_update_timeout_devices"] == []
+    assert coordinator["status_history"]
+    assert coordinator["observed_values"]["device_1"]["H02"] == [41]
+    assert coordinator["device_count"] == 1

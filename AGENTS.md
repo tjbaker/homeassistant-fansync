@@ -7,9 +7,9 @@ Instructions for AI coding agents working in this repository. This is the only s
 Custom Home Assistant integration for Fanimation FanSync smart fans and lights. It talks to Fanimation's cloud over a WebSocket, uses push updates as the primary mechanism, and falls back to polling.
 
 - **Integration domain**: `fansync`
-- **HA minimum version**: 2026.10.0, Python 3.14+ (enforced via `hacs.json`; latest-HA-only policy, no backward compatibility)
+- **HA minimum version**: 2026.11.0, Python 3.14+ (set in `hacs.json`, which the Marketplace reads; latest-HA-only policy, no backward compatibility). 2026.11 is the release that built HACS into Home Assistant as the Marketplace, so user-facing text says Marketplace, never HACS. The file is still called `hacs.json` and CI still validates with `hacs/action`.
 - **IoT class**: `cloud_push`
-- **Platforms**: `fan`, `light`, `switch`
+- **Platforms**: `fan`, `light`, `sensor`, `switch`
 
 ## Commands
 
@@ -54,11 +54,11 @@ make probe ARGS='--list'        # show the cases, no network
 make probe ARGS='--cases 1,5,L3 --out probe-report.md'
 ```
 
-Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on compatible Home Assistant versions. Reinstall the venv (`make install`) after the pinned Home Assistant changes, or local results will differ from CI.
+Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on compatible Home Assistant versions. The tests run on `pytest-homeassistant`, Home Assistant's own test package, which is versioned with Home Assistant and pins the matching release: bump the two together (dependabot groups them). Test helpers are imported from `pytest_homeassistant.common`. Home Assistant 2026.11 replaced `httpx` with `httpx2`. The integration and the tests import `httpx2` by name; do not import `httpx`, which Home Assistant only aliases at runtime and which mypy treats as an unrelated package. Reinstall the venv (`make install`) after the pinned Home Assistant changes, or local results will differ from CI.
 
 ## Code Style
 
-- **Black**: line length 100, target-version py314. **Ruff**: rules `[E, F, I, B, UP]`, known-first-party `custom_components`. **mypy**: `check_untyped_defs = true`. These tools are authoritative; run `make check` rather than reasoning about style.
+- **Black**: line length 100, target-version py314. **Ruff**: rules `[E, F, I, B, UP]`, known-first-party `custom_components`. **mypy**: the integration passes `mypy --strict` (the per-module flags are in `pyproject.toml`); the tests are checked with `check_untyped_defs` and `disallow_untyped_defs`. In tests two idioms are allowed (`union-attr`, `method-assign`; see `pyproject.toml`): reading `hass.states.get(...).state` without a None check, and replacing a method with a mock. These tools are authoritative; run `make check` rather than reasoning about style.
 - **Typing**: every function parameter and return value is annotated, including test functions (`-> None`) and nested helpers. Use `X | None`, not `Optional[X]`. Import ABCs (`Callable`, `Iterable`, `Mapping`) from `collections.abc`.
 - **Imports**: standard library, third-party, first-party, as Ruff's isort orders them.
 - **License headers**: every Python and YAML file starts with the repository's SPDX + Apache-2.0 header block, copied from an existing file. JSON has none.
@@ -86,11 +86,12 @@ Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on c
 | File | Responsibility |
 |---|---|
 | `__init__.py` | Entry point: creates client and coordinator, registers the push callback, manages the config entry lifecycle, options listener, stale-device removal |
-| `client.py` | Async WebSocket client: HTTP login (httpx), WebSocket (websockets), token refresh, reauthentication, connection metrics |
+| `client.py` | Async WebSocket client: HTTP login (Home Assistant's shared `httpx.AsyncClient`), WebSocket (websockets), token refresh, reauthentication, connection metrics |
 | `coordinator.py` | `DataUpdateCoordinator`: push-first with fallback polling, multi-device data, device registry updates, device-reported baseline and observed values |
 | `entity.py` | `FanSyncOptimisticEntity`: shared optimistic overlay, confirmation and guard-expiry logic for fan and light |
 | `fan.py` / `light.py` | Entities: state mapping and the write payload for each command |
 | `switch.py` | Per-fan "Light installed" configuration switch and "Home Away" mode switch |
+| `sensor.py` | Read-only diagnostic "Error" sensor for the `H0E` fault register; writes nothing |
 | `config_flow.py` | User, reauth and options flows |
 | `const.py` | Protocol keys, timing constants, preset tables, small pure helpers |
 | `device_utils.py` | `DeviceInfo` builder, profile and cloud-metadata helpers |
@@ -117,19 +118,34 @@ ConfigEntry → __init__.py → FanSyncClient (WebSocket)
   ```
 - **Push-first coordinator**: pushes may carry only the changed keys and are merged into the cached per-device status. Polling is the fallback (default 60 s, 15 to 600 s, 0 disables).
 - **Multi-device data shape**: coordinator data is `dict[device_id, dict[str, object]]`. One entity per device; unique ids are built from the device id.
-- **Optimistic updates**: a command applies per-key overlays immediately and arms a 3-second guard (`OPTIMISTIC_GUARD_SEC`). Two confirmation polls follow. The write is confirmed when `_write_applied` holds: every written register echoes its target, or any of them moved off the value the device last reported. A confirming push is honored even if it lands after the last poll. If the guard lapses unconfirmed, a timer restores the device-reported baseline and publishes it. State reverts early only on an explicit failure.
-- **Acknowledged power writes are kept**: a `set` is answered twice with the same id, by the cloud and then by the device. `client.last_device_ack()` holds the device's answer. When a write of only power registers (`H00`, `H0B`, `H09`) lapses unconfirmed and the device answered `ok`, `coordinator.assume_applied()` takes the written value as the device's state, and cloud reads that still return the old value are corrected until the device reports that register or it is written again. If the answer has not arrived when the guard lapses, the entity waits `DEVICE_ACK_GRACE_SEC` once. Speed, brightness and color are never assumed: an unreported write of those usually means the device kept its value. Writing the value already assumed keeps the assumption (`clear_assumed_for_write`); dropping it there made a second "off" show the fan on. Assumptions are saved per config entry (`assumed_store`, `.storage/fansync.assumed.<entry_id>`) and restored at setup, where each survives only while the cloud still returns the stale value it was recorded against. A change made elsewhere during downtime that the cloud reports as that same value cannot be detected. Only a status that was actually read may pass through `record_observed_status`: the cached state kept for a device whose poll timed out already contains the assumed value and would look like the device had moved. The store is flushed on unload, and an unreadable store file is ignored, never a setup failure.
+- **Optimistic updates**: a command applies per-key overlays immediately and arms a 3-second guard (`OPTIMISTIC_GUARD_SEC`). Two confirmation polls follow.
+  - **Confirmed** when `_write_applied` holds: every written register echoes its target, or any of them moved off the value the device last reported. A confirming push is honored even if it lands after the last poll.
+  - **Guard lapses unconfirmed**: a timer restores the device-reported baseline and publishes it.
+  - **The write itself fails** (a timeout waiting for the cloud's acknowledgement included): this is the only early revert. The written registers go back to the device-reported baseline in the cache as it is then, never a snapshot from before the write, which would discard pushes that arrived while it waited. The action raises a translated `HomeAssistantError` (`write_failed`, `write_timeout`).
+- **Acknowledged power writes are kept**: a `set` is answered twice with the same id, by the cloud and then by the device. `client.last_device_ack()` holds the device's answer.
+  - **When it applies**: a write of only power registers (`H00`, `H0B`, `H09`) lapses unconfirmed and the device answered `ok`. `coordinator.assume_applied()` then takes the written value as the device's state, and cloud reads that still return the old value are corrected until the device reports that register or it is written again.
+  - **Late answer**: if the device's answer has not arrived when the guard lapses, the entity waits `DEVICE_ACK_GRACE_SEC` once.
+  - **Never for speed, brightness or color**: an unreported write of those usually means the device kept its value.
+  - **Writing the value already assumed keeps the assumption** (`clear_assumed_for_write`). Dropping it there made a second "off" show the fan on.
+  - **Only a status that was actually read may pass through `record_observed_status`.** The cached state kept for a device whose poll timed out already contains the assumed value and would look like the device had moved.
+  - **Persistence**: assumptions are saved per config entry (`assumed_store`, `.storage/fansync.assumed.<entry_id>`) and restored at setup, where each survives only while the cloud still returns the stale value it was recorded against. The store is flushed on unload, and an unreadable store file is ignored, never a setup failure.
+  - **Known limit**: a change made elsewhere during downtime that the cloud reports as that same stale value cannot be detected.
 - **Device-reported baseline**: `coordinator.last_reported_status()` holds what the device itself reported (polls, pushes, confirmation reads). `coordinator.data` also contains optimistic values, so never use it to judge whether a write changed anything.
 - **Capabilities resolve one way**: color-temperature support and similar capabilities are upgraded when evidence arrives and never downgraded on a single off-profile reading.
-- **Options apply in place**: changing which fans have no light broadcasts a dispatcher signal; the light platform adds or removes entities without reloading the entry.
-- **Async only**: 100% `async/await`, no threads. The receiver runs as a background task (`_recv_task`). Cancel tasks and clean up in `finally` blocks.
-- **Config entry exceptions**: `ConfigEntryNotReady` for transient failures (HA retries), `ConfigEntryAuthFailed` for 401/403 (starts reauth), `RuntimeError` for connection failures.
+- **Entities follow what a device reports, not what setup saw**: setup continues when the first status read fails, so nothing that depends on a status may be decided only once. The Home Away switch and the Error sensor are added by `add_entities_when_reported` and the Light by its own coordinator listener, at setup and again on every coordinator update, each once.
+- **Options apply in place**: `_OptionsApplier` in `__init__.py` handles an options change without reloading the entry. Changing which fans have no light broadcasts a dispatcher signal, and the light platform adds or removes entities. The listener is registered with `entry.async_on_unload`: the entry object outlives a reload, and a listener left on it kept acting for a disconnected client (three listeners after two reloads, before this was fixed).
+- **Async only**: 100% `async/await`. The HTTP login awaits Home Assistant's shared client (`get_async_client`), which the integration never closes; the first connection and every reconnect share `_ws_open` and `_ws_login`. The one executor job is building the SSL context. The receiver runs as a background task (`_recv_task`). Cancel tasks and clean up in `finally` blocks.
+- **The receive loop** (`_recv_loop`) has two rules learned the hard way:
+  - **Idle is not an error.** A receive that times out on a healthy socket only means the fans were quiet; it is recorded as `last_recv_idle_utc`, never as a receive error. A closed socket raises `ConnectionClosed` instead.
+  - **Every path through the loop must await something.** A receive that keeps failing on a socket that still reports open once spun without yielding and froze the event loop; `_check_connection(pause_if_open=True)` pauses there.
+- **Failures and reauthentication**: the client raises `httpx2.HTTPStatusError` for a refused or failed login and `RuntimeError`, `TimeoutError` or `OSError` for connection trouble. Setup turns those into `ConfigEntryAuthFailed` (401/403, starts reauth) or `ConfigEntryNotReady` (anything transient, HA retries). `is_auth_refusal()` in `client.py` is the one definition of "the password is wrong"; use it everywhere. Reauth starts from three places: setup, a poll (the coordinator raises `ConfigEntryAuthFailed`), and a background reconnect, which has no caller and so reports through `client.set_auth_failed_callback`. Without that last one, nothing notices a changed password when fallback polling is off.
+- **Diagnostics read through accessors**: `client.get_diagnostics_data()` and `coordinator.diagnostics_data()`. Do not reach into either object's private attributes from another module.
 
 ## Device Protocol Rules
 
 Read this before changing anything an entity writes. These rules were learned from live hardware and one of them from a regression.
 
-**Registers**: `H00` power, `H01` preset (0 normal, 1 fresh air), `H02` speed (1 to 100), `H06` direction (0 forward, 1 reverse), `H0B` light power, `H0C` light brightness (1 to 100), `H04` light color temperature in Kelvin (shared by both lights), `H09` up light power and `H0A` up light brightness (1 to 100) on dual-light receivers (LD5), `H0D` the app's Home Away mode. `H05` and `H0E` are undecoded.
+**Registers**: `H00` power, `H01` preset (0 normal, 1 fresh air), `H02` speed (1 to 100), `H06` direction (0 forward, 1 reverse), `H0B` light power, `H0C` light brightness (1 to 100), `H04` light color temperature in Kelvin (shared by both lights), `H09` up light power and `H0A` up light brightness (1 to 100) on dual-light receivers (LD5), `H0D` the app's Home Away mode. `H0E` is the fault register: the Error sensor decodes it with the 20 codes (250 to 269) from Fanimation's information model, reads 0 as no fault, and has not yet been seen reporting a fault on hardware. `H05` is undecoded.
 
 The up light registers (`H09`, `H0A`) come from Fanimation's information model and have only been checked through Home Assistant on a TorchAire64-FD6R1LD5: both lights switch and the up light takes brightness. Whether the fan reports `H09` writes is not measured.
 
@@ -171,7 +187,7 @@ On the Kute60 it is **power changes** that go unreported, unless the same write 
 - Device registry lookups are scoped to the config entry: `async_get_device_by_identifier((DOMAIN, device_id), entry_id)`. Update connections with the full set via `new_connections`. Remove devices with `async_remove_device`. The unscoped and merge variants are deprecated and fail under test.
 - Do not list a requirement in `manifest.json` that Home Assistant core already ships (for example `httpx`); hassfest rejects it.
 - Never block the event loop. Use `await asyncio.sleep()`, never `time.sleep()`, and `hass.async_add_executor_job` only for genuinely synchronous code.
-- Diagnostics must redact credentials and tokens. Never log or expose a password, token or session cookie.
+- Diagnostics must redact credentials and tokens. Never log or expose a password, token or session cookie. The download also replaces each cloud device id with an alias (`device_1`, ...) wherever it appears (`_alias_device_ids`), because diagnostics get pasted into public issues; anything new added to diagnostics goes through it automatically.
 
 ## Logging and Error Handling
 
@@ -184,10 +200,10 @@ On the Kute60 it is **power changes** that go unreported, unless the same write 
 ## Testing
 
 - Tests live in `tests/` and use pytest. No real network calls. Coverage for `custom_components/fansync` must stay at or above 75% (`--cov-fail-under=75` in CI).
-- **Patch at the import path used by the module under test**, not where the object is defined (`custom_components.fansync.FanSyncClient`, `custom_components.fansync.client.websockets.connect` with `new_callable=AsyncMock`).
+- **Patch at the import path used by the module under test**, not where the object is defined (`custom_components.fansync.FanSyncClient`, `custom_components.fansync.client.websockets.connect` with `new_callable=AsyncMock`, `custom_components.fansync.client.get_async_client` with `return_value=mock_http_client()` from `tests/helpers.py`).
 - Test through integration setup with a `MockConfigEntry`. Do not instantiate entities directly, and read `entry.runtime_data`, never `hass.data`.
 - Find entities and devices through the registries by unique id or identifier, not by guessing entity ids.
-- Mock clients need an awaitable `async_disconnect`; tests must not leave background tasks running.
+- **Client doubles extend `FakeFanSyncClient`** (`tests/fakes.py`, also the `mock_client` fixture). The integration calls the client and the coordinator without `getattr`/`hasattr` checks, exactly as it does the real ones, so a double written from scratch must provide the whole surface, an awaitable `async_disconnect` included. Do not add an existence check to the source to make a test double pass. Tests must not leave background tasks running.
 - **A regression test must fail without the fix.** Verify that once, especially for timing-sensitive tests, which can pass vacuously.
 - When a change affects what is written to a device, assert the exact payload, and cover both a device that applies writes verbatim and one that does not (quantizes a value, or starts on a speed write).
 - Verify behavior changes against the real container (`make docker-up`) when hardware is available. Dry runs and mocks have missed real defects here.

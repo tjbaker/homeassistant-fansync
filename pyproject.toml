@@ -32,10 +32,31 @@ warn_unreachable = true
 no_implicit_optional = true
 show_error_codes = true
 ignore_missing_imports = true  # Home Assistant stubs not installed in CI
-# Do not exclude tests; CI runs mypy over custom_components/fansync and tests
 exclude = "^(venv|\\.venv)(/|$)"
 explicit_package_bases = true
 check_untyped_defs = true
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# The integration itself passes mypy --strict. These are the per-module flags
+# that make up strict mode; "strict = true" here would also apply to the tests.
+module = "custom_components.fansync.*"
+disallow_any_generics = true
+disallow_incomplete_defs = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+extra_checks = true
+no_implicit_reexport = true
+strict_equality = true
+warn_return_any = true
+
+[[tool.mypy.overrides]]
+# Tests are annotated and checked, with two idioms allowed: reading a state
+# that could in theory be None (the test fails on AttributeError if it is),
+# and replacing a method with a mock.
+module = "tests.*"
+disable_error_code = ["union-attr", "method-assign"]
 
 [tool.commitizen]
 name = "cz_conventional_commits"
@@ -46,4 +67,3 @@ update_changelog_on_bump = true
 changelog_start_rev = ""
 use_shortcuts = true
 allow_abort = true
-max_header_length = 72

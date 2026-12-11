@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import httpx2
+from unittest.mock import MagicMock
 import asyncio
 import json
 from typing import Any
@@ -20,34 +22,26 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import get_ok, login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
-
-
-def _get_ok(status: dict[str, int]) -> str:
-    return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
-
-
-async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websocket) -> None:
+async def test_set_uses_ack_status_when_present(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that set commands complete without error when ack is present.
 
     Note: With async recv_loop architecture, the ack is processed
     by the background task. This test verifies the command completes
     successfully without blocking.
     """
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -59,8 +53,8 @@ async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websoc
         def recv_generator() -> Any:
             """Generator that simulates WebSocket recv with set ack."""
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Set ack with status (ID 3, no reconnect with state=OPEN)
             yield json.dumps(
                 {
@@ -93,11 +87,16 @@ async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websoc
     assert seen and seen[-1].get("H00") == 0
 
 
-async def test_verify_ssl_false_sets_no_cert_check(hass: HomeAssistant, mock_websocket) -> None:
-    c = FanSyncClient(hass, "e", "p", verify_ssl=False, enable_push=False)
+async def test_verify_ssl_false_sets_no_cert_check(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
+    c = FanSyncClient(hass, "e", "p", verify_ssl=False)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -109,8 +108,8 @@ async def test_verify_ssl_false_sets_no_cert_check(hass: HomeAssistant, mock_web
 
         def recv_generator() -> Any:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")

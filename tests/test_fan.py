@@ -16,13 +16,14 @@ Covers entity creation, basic state validation, and service calls for turning
 off and setting a new percentage speed.
 """
 
+from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "fansync"
 
 
-async def test_fan_entity_lifecycle(hass: HomeAssistant, patch_client):
+async def test_fan_entity_lifecycle(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Create fan entity and exercise turn_off and set_percentage services."""
     # Create config entry
     entry = MockConfigEntry(
@@ -58,9 +59,9 @@ async def test_fan_entity_lifecycle(hass: HomeAssistant, patch_client):
     assert state.attributes.get("percentage") == 20
 
 
-async def test_fan_availability(hass: HomeAssistant, patch_client) -> None:
+async def test_fan_availability(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Test fan entity availability based on device data presence."""
-    from custom_components.fansync import DOMAIN
+    from custom_components.fansync.const import DOMAIN
 
     # Create config entry
     entry = MockConfigEntry(

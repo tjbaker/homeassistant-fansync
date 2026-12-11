@@ -19,39 +19,47 @@ direction" signal; absence or false changes nothing.
 
 from __future__ import annotations
 
+from typing import cast
+
+from custom_components.fansync.client import FanSyncClient
+
+from typing import Any
+from collections.abc import Callable
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.components.fan import ATTR_DIRECTION, FanEntityFeature
 from homeassistant.const import ATTR_SUPPORTED_FEATURES
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.device_utils import cloud_no_direction_devices
 
 
-class MetaFanClient:
+class MetaFanClient(FakeFanSyncClient):
     """Multi-device client with per-device cloud metadata."""
 
-    def __init__(self, device_ids: list[str], metadata: dict[str, dict] | None = None):
+    def __init__(self, device_ids: list[str], metadata: dict[str, dict] | None = None) -> None:
+        super().__init__()
         self.device_ids = list(device_ids)
         self.device_id = device_ids[0]
         self._metadata = metadata or {}
         self.status_by_id = {d: {"H00": 1, "H02": 20, "H06": 0, "H01": 0} for d in device_ids}
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         did = device_id or self.device_ids[0]
         return dict(self.status_by_id.get(did, {}))
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status_by_id.get(device_id or self.device_id, {}).update(data)
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
     def device_metadata(self, device_id: str) -> dict:
@@ -81,21 +89,7 @@ def test_cloud_no_direction_devices_trusts_only_true() -> None:
             "untagged": {"properties": {"displayName": "Fan"}},
         },
     )
-    assert cloud_no_direction_devices(client, client.device_ids) == {"tagged"}
-
-
-def test_cloud_no_direction_devices_tolerates_broken_client() -> None:
-    """A client without device_metadata (or raising) yields no detections."""
-
-    class NoMeta:
-        pass
-
-    class Raises:
-        def device_metadata(self, device_id: str) -> dict:
-            raise RuntimeError("boom")
-
-    assert cloud_no_direction_devices(NoMeta(), ["dev1"]) == set()
-    assert cloud_no_direction_devices(Raises(), ["dev1"]) == set()
+    assert cloud_no_direction_devices(cast(FanSyncClient, client), client.device_ids) == {"tagged"}
 
 
 async def test_tagged_device_loses_direction_feature(hass: HomeAssistant) -> None:

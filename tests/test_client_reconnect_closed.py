@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import httpx2
+from unittest.mock import MagicMock
 import asyncio
 import json
 from typing import Any
@@ -20,24 +22,20 @@ from unittest.mock import patch, AsyncMock
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
-
-
-async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websocket) -> None:
+async def test_get_reconnects_on_closed_socket(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that async_get_status reconnects on closed socket error."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -51,8 +49,8 @@ async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
             """Generator for reconnect scenario."""
             # Initial connect: login, list
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             # Wait for get request to be sent (login=1, lst=2, get=3)
             while len(mock_websocket.sent_requests) < 3:
                 yield TimeoutError("waiting for get request")
@@ -63,7 +61,7 @@ async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
             while len(mock_websocket.sent_requests) < 4:
                 yield TimeoutError("waiting for reconnect login")
 
-            yield _login_ok()
+            yield login_ok()
 
             # Now we are reconnected, the retry will send the get request again (count 5)
             while len(mock_websocket.sent_requests) < 5:
@@ -90,7 +88,7 @@ async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
         # Only the first send (the get request) should fail; subsequent sends (login) should work
         send_calls = {"count": 0}
 
-        async def _send(payload) -> None:
+        async def _send(payload: Any) -> None:
             send_calls["count"] += 1
             # Track request so recv_generator knows when to proceed
             mock_websocket.sent_requests.append(json.loads(payload))
@@ -110,11 +108,16 @@ async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
             await c.async_disconnect()
 
 
-async def test_set_reconnects_on_closed_socket(hass: HomeAssistant, mock_websocket) -> None:
+async def test_set_reconnects_on_closed_socket(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that async_set reconnects on closed socket error."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -128,8 +131,8 @@ async def test_set_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
             """Generator for reconnect scenario."""
             # Initial connect: login, list
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             # Wait for set request to be sent (login=1, lst=2, set=3)
             while len(mock_websocket.sent_requests) < 3:
                 yield TimeoutError("waiting for set request")
@@ -138,7 +141,7 @@ async def test_set_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
             while len(mock_websocket.sent_requests) < 4:
                 yield TimeoutError("waiting for reconnect login")
 
-            yield _login_ok()
+            yield login_ok()
 
             # Wait for retry set (5)
             while len(mock_websocket.sent_requests) < 5:
@@ -165,7 +168,7 @@ async def test_set_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
         # Only the first send (the set request) should fail; subsequent sends (login) should work
         send_calls = {"count": 0}
 
-        async def _send(payload) -> None:
+        async def _send(payload: Any) -> None:
             send_calls["count"] += 1
             # Track request so recv_generator knows when to proceed
             mock_websocket.sent_requests.append(json.loads(payload))
@@ -182,7 +185,7 @@ async def test_set_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
             # We need to capture the callback to verify the status update from the set response
             callback_status = {}
 
-            def on_status(device_id, s) -> None:
+            def on_status(device_id: str, s: Any) -> None:
                 callback_status.update(s)
 
             c.set_status_callback(on_status)

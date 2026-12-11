@@ -12,11 +12,12 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import AsyncMock, patch
 
 from _pytest.logging import LogCaptureFixture
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
 async def test_setup_proceeds_when_first_refresh_times_out(
@@ -31,12 +32,16 @@ async def test_setup_proceeds_when_first_refresh_times_out(
     entry.add_to_hass(hass)
 
     # Minimal client stub
-    class _Client:
-        def __init__(self):
+    class _Client(FakeFanSyncClient):
+        def __init__(self) -> None:
+            super().__init__()
             self.device_id = "dev"
             self.device_ids = ["dev"]
 
-        async def async_connect(self):
+        async def async_connect(self) -> None:
+            return None
+
+        async def async_disconnect(self) -> None:
             return None
 
     with (

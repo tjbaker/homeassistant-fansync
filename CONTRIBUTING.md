@@ -94,7 +94,7 @@ Every Docker step has a make target that wraps `docker compose`; run `make help`
 **Access Home Assistant:**
 - Open: http://localhost:8123
 - **First time only**: Complete 30-second onboarding (create account, e.g., "dev"/"dev")
-- **After onboarding**: No login required! (trusted network config)
+- **After onboarding**: the browser stays logged in; a new browser or a reset volume asks again
 - Add FanSync integration: Settings → Devices & Services → Add Integration → "FanSync"
   - **Note**: If you encounter SSL errors, uncheck "Verify SSL certificate" (some Docker environments have certificate trust issues)
 
@@ -211,7 +211,7 @@ Then manually install Home Assistant Core in development mode (see Home Assistan
 - **Formatter**: Black (line length 100) + Ruff
 - **Type checking**: mypy with strict settings  
 - **Python version**: 3.14
-- **Home Assistant**: 2026.10+
+- **Home Assistant**: 2026.11+
 - **Typing**: Modern syntax (`X | None` instead of `Optional[X]`)
 - **Async patterns**: Always use `async/await`, never block the event loop
 - **HA patterns**: CoordinatorEntity, push-first updates, optimistic UI
@@ -288,7 +288,7 @@ See **[tests/README.md](tests/README.md)** for comprehensive test patterns and s
 python -m pytest -q --cov=custom_components/fansync
 
 # Type checking
-python -m mypy custom_components/fansync --check-untyped-defs
+python -m mypy custom_components/fansync tests
 
 # Linting
 python -m ruff check .
@@ -341,7 +341,7 @@ python -m pytest --cov=custom_components/fansync --cov-report=term-missing
 # Check code style and types
 python -m ruff check .
 python -m black --check --line-length 100 custom_components/ tests/
-python -m mypy custom_components/fansync --check-untyped-defs
+python -m mypy custom_components/fansync tests
 ```
 
 ### 4. Submit PR

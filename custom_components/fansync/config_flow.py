@@ -14,15 +14,16 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, NamedTuple
 
-import httpx
+import httpx2
 import probatio as vol
 from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
-from .client import FanSyncClient
+from .client import FanSyncClient, is_auth_refusal
 from .const import (
     CONF_EMAIL,
     CONF_HTTP_TIMEOUT,
@@ -61,6 +62,92 @@ DATA_SCHEMA = vol.Schema(
 _LOGGER = logging.getLogger(__name__)
 
 
+class _ConnectAttempt(NamedTuple):
+    """What one trial connection found. `error` is a key under config.error."""
+
+    error: str | None
+    placeholders: dict[str, str]
+    device_ids: list[str]
+
+
+def _format_ms(value: float | None) -> str:
+    return f"{value:.0f}" if value is not None else "N/A"
+
+
+def _timeout_placeholders(client: FanSyncClient) -> dict[str, str]:
+    """Where a timed-out connection spent its time, for the ws_timeout message."""
+    diag = client.get_diagnostics_data()
+    _LOGGER.error("Connection diagnostics (structured): %s", json.dumps(diag, indent=2))
+    timing = diag.get("connection_timing", {})
+    return {
+        "http_ms": _format_ms(timing.get("last_http_login_ms")),
+        "ws_handshake_ms": _format_ms(timing.get("last_ws_connect_ms")),
+        "login_wait_ms": _format_ms(timing.get("last_ws_login_wait_ms")),
+    }
+
+
+def _classify_connect_error(exc: Exception, client: FanSyncClient) -> tuple[str, dict[str, str]]:
+    """Map a failed trial connection to an error key and its placeholders."""
+    if isinstance(exc, httpx2.HTTPStatusError):
+        _LOGGER.error("Login failed: HTTP %s", exc.response.status_code)
+        # Only a refusal means the credentials are wrong. A server error says
+        # nothing about them, and telling the user to retype a good password
+        # would send them the wrong way.
+        if is_auth_refusal(exc):
+            return "invalid_auth", {}
+        return "cannot_connect", {}
+    if isinstance(exc, TimeoutError):
+        # httpx2 timeouts are not TimeoutError; this is the WebSocket side.
+        _LOGGER.error("WebSocket connection timed out")
+        try:
+            return "ws_timeout", _timeout_placeholders(client)
+        except Exception as diag_exc:
+            # The timings are a courtesy; without them the plain message will do.
+            _LOGGER.debug("Failed to capture diagnostics: %s", type(diag_exc).__name__)
+            return "cannot_connect", {}
+    if isinstance(exc, httpx2.ConnectError | httpx2.TimeoutException | OSError):
+        _LOGGER.error("Network connection failed: %s", type(exc).__name__)
+        return "cannot_connect", {}
+    _LOGGER.error("Unexpected error while connecting: %s: %s", type(exc).__name__, exc)
+    return "unknown", {}
+
+
+async def _try_connect(
+    hass: HomeAssistant,
+    email: str,
+    password: str,
+    *,
+    verify_ssl: bool,
+    http_timeout_s: float,
+    ws_timeout_s: float,
+) -> _ConnectAttempt:
+    """Connect once with these credentials, report the outcome, and disconnect."""
+    client = FanSyncClient(
+        hass,
+        email,
+        password,
+        verify_ssl,
+        http_timeout_s=http_timeout_s,
+        ws_timeout_s=ws_timeout_s,
+    )
+    try:
+        await client.async_connect()
+    except Exception as exc:
+        # Every failure becomes a message on the form; none may escape the flow.
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug("trial connection failed", exc_info=True)
+        error, placeholders = _classify_connect_error(exc, client)
+        return _ConnectAttempt(error, placeholders, [])
+    else:
+        return _ConnectAttempt(None, {}, client.device_ids)
+    finally:
+        try:
+            await client.async_disconnect()
+        except Exception as exc:
+            # Cleanup of a throwaway client must not replace the real outcome.
+            _LOGGER.debug("Exception during client disconnect: %s", type(exc).__name__)
+
+
 class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -76,127 +163,24 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(user_input[CONF_EMAIL].strip().lower())
         self._abort_if_unique_id_configured()
 
-        errors = {}
-        client: FanSyncClient | None = None
-        try:
-            client = FanSyncClient(
-                self.hass,
-                user_input[CONF_EMAIL],
-                user_input[CONF_PASSWORD],
-                user_input.get(CONF_VERIFY_SSL, True),
-                enable_push=False,
-                http_timeout_s=user_input.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS),
-                ws_timeout_s=user_input.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS),
-            )
-            await client.async_connect()
-
-            # Verify at least one device was discovered
-            if not client.device_ids:
-                _LOGGER.warning(
-                    "Login successful but no devices found for %s", user_input[CONF_EMAIL]
-                )
-                errors["base"] = "no_devices"
-
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code if getattr(exc, "response", None) else "unknown"
-            _LOGGER.error(
-                "Authentication failed: HTTP %s - check credentials",
-                status,
-            )
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("HTTP error details: %s", str(exc))
-            errors["base"] = "invalid_auth"
-        except (httpx.ConnectError, httpx.TimeoutException) as exc:
-            _LOGGER.error("Network connection failed: %s", type(exc).__name__)
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("Network error details: %s", str(exc))
-            errors["base"] = "cannot_connect"
-        except TimeoutError as exc:
-            # Catches both asyncio.wait_for timeouts and websockets connection timeouts
-            _LOGGER.error("WebSocket connection timed out during setup")
-
-            # Capture diagnostics before cleanup for structured logging
-            if client is not None:
-                try:
-                    diag = client.get_diagnostics_data()
-                    _LOGGER.error(
-                        "Connection diagnostics (structured): %s", json.dumps(diag, indent=2)
-                    )
-
-                    # Extract key metrics for UI display in error message placeholders
-                    timing = diag.get("connection_timing", {})
-                    http_ms = timing.get("last_http_login_ms")
-                    ws_handshake_ms = timing.get("last_ws_connect_ms")
-                    login_wait_ms = timing.get("last_ws_login_wait_ms")
-
-                    # Helper to format millisecond values for display
-                    def format_ms(value: float | None) -> str:
-                        return f"{value:.0f}" if value is not None else "N/A"
-
-                    # Store placeholders for UI error message
-                    errors["base"] = "ws_timeout"
-                    # Store description_placeholders for this specific error
-                    # We'll pass this in async_show_form below
-                    self._ws_diag_placeholders = {
-                        "http_ms": format_ms(http_ms),
-                        "ws_handshake_ms": format_ms(ws_handshake_ms),
-                        "login_wait_ms": format_ms(login_wait_ms),
-                    }
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug(
-                            "ws timeout diagnostics http_ms=%s ws_handshake_ms=%s login_wait_ms=%s",
-                            self._ws_diag_placeholders["http_ms"],
-                            self._ws_diag_placeholders["ws_handshake_ms"],
-                            self._ws_diag_placeholders["login_wait_ms"],
-                        )
-                except Exception as diag_exc:
-                    _LOGGER.debug(
-                        "Failed to capture diagnostics: %s: %s",
-                        type(diag_exc).__name__,
-                        str(diag_exc),
-                    )
-                    errors["base"] = "cannot_connect"
-            else:
-                errors["base"] = "cannot_connect"
-
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("WebSocket timeout details: %s", str(exc))
-        except OSError as exc:
-            # Network errors from async WebSocket operations (connection closed, refused, etc.)
-            _LOGGER.error("WebSocket error during setup: %s", type(exc).__name__)
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("WebSocket error details: %s", str(exc))
-            errors["base"] = "cannot_connect"
-        except Exception as exc:
-            _LOGGER.error(
-                "Unexpected error during setup: %s: %s",
-                type(exc).__name__,
-                str(exc),
-            )
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug("Full exception:", exc_info=True)
-            errors["base"] = "unknown"
-        finally:
-            # Always clean up validation client to avoid background resources lingering
-            if client is not None:
-                try:
-                    await client.async_disconnect()
-                except Exception as exc:
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug(
-                            "Exception during client disconnect: %s: %s",
-                            type(exc).__name__,
-                            str(exc),
-                        )
-
-        if errors:
-            # If we have WebSocket timeout diagnostics, pass them for UI display
-            description_placeholders = getattr(self, "_ws_diag_placeholders", None)
+        attempt = await _try_connect(
+            self.hass,
+            user_input[CONF_EMAIL],
+            user_input[CONF_PASSWORD],
+            verify_ssl=user_input.get(CONF_VERIFY_SSL, True),
+            http_timeout_s=user_input.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS),
+            ws_timeout_s=user_input.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS),
+        )
+        error = attempt.error
+        if error is None and not attempt.device_ids:
+            _LOGGER.warning("Login successful but no devices found for %s", user_input[CONF_EMAIL])
+            error = "no_devices"
+        if error is not None:
             return self.async_show_form(
                 step_id="user",
                 data_schema=DATA_SCHEMA,
-                errors=errors,
-                description_placeholders=description_placeholders,
+                errors={"base": error},
+                description_placeholders=attempt.placeholders or None,
             )
 
         return self.async_create_entry(title="FanSync", data=user_input)
@@ -212,73 +196,32 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         """Handle reauth confirmation step - prompt user for new password."""
         reauth_entry = self._get_reauth_entry()
-        errors = {}
+        errors: dict[str, str] = {}
+        placeholders = {"email": reauth_entry.data[CONF_EMAIL]}
 
         if user_input is not None:
-            # Get email from existing config entry
-            email = reauth_entry.data[CONF_EMAIL]
             password = user_input[CONF_PASSWORD]
-
-            # Test new credentials
-            client: FanSyncClient | None = None
-            try:
-                # Preserve existing timeout settings
-                http_timeout = reauth_entry.data.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS)
-                ws_timeout = reauth_entry.data.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS)
-                verify_ssl = reauth_entry.data.get(CONF_VERIFY_SSL, True)
-
-                client = FanSyncClient(
-                    self.hass,
-                    email,
-                    password,
-                    verify_ssl,
-                    enable_push=False,
-                    http_timeout_s=http_timeout,
-                    ws_timeout_s=ws_timeout,
+            # The email and the connection settings stay as the entry has them.
+            attempt = await _try_connect(
+                self.hass,
+                reauth_entry.data[CONF_EMAIL],
+                password,
+                verify_ssl=reauth_entry.data.get(CONF_VERIFY_SSL, True),
+                http_timeout_s=reauth_entry.data.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS),
+                ws_timeout_s=reauth_entry.data.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS),
+            )
+            if attempt.error is None:
+                return self.async_update_reload_and_abort(
+                    reauth_entry, data_updates={CONF_PASSWORD: password}
                 )
-                await client.async_connect()
-
-                # Update config entry with new password
-                self.hass.config_entries.async_update_entry(
-                    reauth_entry,
-                    data={
-                        **reauth_entry.data,
-                        CONF_PASSWORD: password,
-                    },
-                )
-                await self.hass.config_entries.async_reload(reauth_entry.entry_id)
-
-                return self.async_abort(reason="reauth_successful")
-
-            except httpx.HTTPStatusError as exc:
-                _LOGGER.error(
-                    "Reauth failed: HTTP %s",
-                    exc.response.status_code if hasattr(exc, "response") else "unknown",
-                )
-                errors["base"] = "invalid_auth"
-            except Exception as exc:
-                _LOGGER.error("Reauth failed: %s: %s", type(exc).__name__, str(exc))
-                errors["base"] = "unknown"
-            finally:
-                if client is not None:
-                    try:
-                        await client.async_disconnect()
-                    except Exception as exc:
-                        # Ignore disconnect errors during cleanup, but log for diagnostics
-                        _LOGGER.debug(
-                            "Exception during client disconnect in reauth_confirm: %s: %s",
-                            type(exc).__name__,
-                            str(exc),
-                        )
-
-        # Show form with just password field
-        reauth_schema = vol.Schema({vol.Required(CONF_PASSWORD): str})
+            errors["base"] = attempt.error
+            placeholders.update(attempt.placeholders)
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=reauth_schema,
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
             errors=errors,
-            description_placeholders={"email": reauth_entry.data[CONF_EMAIL]},
+            description_placeholders=placeholders,
         )
 
     @staticmethod
@@ -290,15 +233,9 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class FanSyncOptionsFlowHandler(config_entries.OptionsFlow):
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        # HA 2026.1 base OptionsFlow.__init__ may not accept config_entry yet.
-        # We support 2026.1+ by guarding the call and never assigning to
-        # the deprecated self.config_entry attribute; instead, we keep our own
-        # reference in self._entry. Newer HA (e.g., 2026.2+) will accept the
-        # config_entry parameter, so this remains forward-compatible.
-        try:
-            super().__init__(config_entry)  # type: ignore[call-arg]
-        except TypeError:
-            super().__init__()
+        # Home Assistant sets the flow's own config_entry property after
+        # construction, and assigning to it is deprecated, so the entry is kept
+        # under a separate name.
         self._entry = config_entry
 
     async def async_step_init(

@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -19,16 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 
 
 def _push_status(status: dict[str, int]) -> str:
@@ -41,12 +35,21 @@ def _push_device_change(status: dict[str, int]) -> str:
     )
 
 
-async def test_recv_loop_reconnects_after_timeouts(hass: HomeAssistant, mock_websocket) -> None:
-    """Test that recv loop reconnects after 3 consecutive timeouts."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+async def test_recv_loop_checks_connection_after_timeouts(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
+    """The receive loop checks the connection after 3 consecutive timeouts and keeps reading.
+
+    The mock socket stays open, so no reconnect happens here; see
+    test_client_idle_and_closed_send.py for the idle and the closed cases.
+    """
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -55,19 +58,19 @@ async def test_recv_loop_reconnects_after_timeouts(hass: HomeAssistant, mock_web
         http.post.return_value.json.return_value = {"token": "t"}
         http.post.return_value.raise_for_status.return_value = None
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator for reconnect scenario."""
             # Initial connection
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Trigger reconnect (3 consecutive timeouts)
             yield TimeoutError("timeout")
             yield TimeoutError("timeout")
             yield TimeoutError("timeout")
             # Reconnect login
             yield TimeoutError()  # no server greeting on reconnect
-            yield _login_ok()
+            yield login_ok()
             # Push event after reconnect
             yield _push_status({"H02": 33})
             # Keep loop alive
@@ -97,20 +100,25 @@ async def test_recv_loop_reconnects_after_timeouts(hass: HomeAssistant, mock_web
         await c.async_disconnect()
 
 
-async def test_recv_loop_handles_device_change_push(hass: HomeAssistant, mock_websocket) -> None:
+async def test_recv_loop_handles_device_change_push(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that device_change push updates are tracked and forwarded."""
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
-        yield _login_ok()
-        yield _lst_device_ok("dev")
+        yield login_ok()
+        yield lst_device_ok("dev")
         yield _push_device_change({"H06": 1, "H02": 33})
         while True:
             yield TimeoutError("timeout")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

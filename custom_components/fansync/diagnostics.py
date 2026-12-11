@@ -49,23 +49,10 @@ async def async_get_config_entry_diagnostics(
                 str(coordinator.update_interval) if coordinator.update_interval else None
             ),
             "last_update_success": coordinator.last_update_success,
-            "last_exception": _format_exception(getattr(coordinator, "last_exception", None)),
-            "last_update_start_utc": getattr(coordinator, "_last_update_start_utc", None),
-            "last_update_end_utc": getattr(coordinator, "_last_update_end_utc", None),
-            "last_update_trigger": getattr(coordinator, "_last_update_trigger", None),
-            "last_update_timeout_devices": getattr(coordinator, "_last_update_timeout_devices", []),
-            "last_update_device_count": getattr(coordinator, "_last_update_device_count", None),
-            "last_update_success_utc": getattr(coordinator, "_last_update_success_utc", None),
-            "last_update_duration_ms": getattr(coordinator, "_last_update_duration_ms", None),
-            "last_poll_mismatch_keys": getattr(coordinator, "_last_poll_mismatch_keys", {}),
-            "last_poll_mismatch_history": getattr(coordinator, "_last_poll_mismatch_history", []),
-            "status_history": getattr(coordinator, "_status_history", []),
+            "last_exception": _format_exception(coordinator.last_exception),
+            **coordinator.diagnostics_data(),
             "device_count": len(coordinator.data) if coordinator.data else 0,
             "status_snapshot": summarize_status_snapshot(coordinator.data),
-            # Distinct values each device has reported per register (polls and
-            # pushes only). A quantized register such as a fan's speed shows
-            # its real levels here once the user has cycled through them.
-            "observed_values": getattr(coordinator, "_observed_values", {}),
             "assumed_values": coordinator.assumed_values(),
         }
 
@@ -73,76 +60,102 @@ async def async_get_config_entry_diagnostics(
     if client:
         try:
             # Use new comprehensive diagnostics method
-            if hasattr(client, "get_diagnostics_data"):
-                client_diag = client.get_diagnostics_data()
-                diagnostics.update(client_diag)
+            client_diag = client.get_diagnostics_data()
+            diagnostics.update(client_diag)
 
             # Add device IDs
-            device_ids = getattr(client, "device_ids", [])
+            device_ids = client.device_ids
             diagnostics["device_ids"] = device_ids
 
             # Connection quality analysis
-            if hasattr(client, "metrics"):
-                metrics = client.metrics
-                analysis = _analyze_connection_quality(metrics)
-                diagnostics["connection_analysis"] = analysis
+            metrics = client.metrics
+            analysis = _analyze_connection_quality(metrics)
+            diagnostics["connection_analysis"] = analysis
 
             # Device profiles (sanitized)
-            if hasattr(client, "device_profile"):
-                profiles = {}
-                for device_id in device_ids:
-                    profile = client.device_profile(device_id)
-                    if profile:
-                        # Include useful metadata, exclude sensitive data
-                        sanitized: dict[str, Any] = {}
-                        # Include the full esh block (device model / capability
-                        # descriptor: brand, model, class, device_id, esh_version).
-                        # It carries no secrets — the sensitive "cert" block is never
-                        # copied — and its fields help diagnose device-capability
-                        # issues (e.g. fans that advertise a light channel they lack).
-                        esh = profile.get("esh")
-                        if isinstance(esh, dict):
-                            sanitized["esh"] = dict(esh)
-                        # Surface which top-level profile blocks exist (not their
-                        # contents) so capability data outside esh is discoverable.
-                        sanitized["profile_keys"] = sorted(profile.keys())
-                        if "module" in profile:
-                            # Mask MAC address for privacy (show first 3 octets only)
-                            mac = profile["module"].get("mac_address", "")
-                            if mac and len(mac.split(":")) >= 3:
-                                masked_mac = ":".join(mac.split(":")[:3] + ["XX", "XX", "XX"])
-                            else:
-                                masked_mac = None
-                            sanitized["module"] = {
-                                "firmware_version": profile["module"].get("firmware_version"),
-                                "mac_address": masked_mac,
-                            }
-                        profiles[device_id] = sanitized
-                diagnostics["device_profiles"] = profiles
+            profiles = {}
+            for device_id in device_ids:
+                profile = client.device_profile(device_id)
+                if profile:
+                    # Include useful metadata, exclude sensitive data
+                    sanitized: dict[str, Any] = {}
+                    # Include the full esh block (device model / capability
+                    # descriptor: brand, model, class, device_id, esh_version).
+                    # It carries no secrets — the sensitive "cert" block is never
+                    # copied — and its fields help diagnose device-capability
+                    # issues (e.g. fans that advertise a light channel they lack).
+                    esh = profile.get("esh")
+                    if isinstance(esh, dict):
+                        sanitized["esh"] = dict(esh)
+                    # Surface which top-level profile blocks exist (not their
+                    # contents) so capability data outside esh is discoverable.
+                    sanitized["profile_keys"] = sorted(profile.keys())
+                    if "module" in profile:
+                        # Mask MAC address for privacy (show first 3 octets only)
+                        mac = profile["module"].get("mac_address", "")
+                        if mac and len(mac.split(":")) >= 3:
+                            masked_mac = ":".join(mac.split(":")[:3] + ["XX", "XX", "XX"])
+                        else:
+                            masked_mac = None
+                        sanitized["module"] = {
+                            "firmware_version": profile["module"].get("firmware_version"),
+                            "mac_address": masked_mac,
+                        }
+                    profiles[device_id] = sanitized
+            diagnostics["device_profiles"] = profiles
 
             # Device metadata (sanitized)
-            if hasattr(client, "device_metadata"):
-                meta = {}
-                for device_id in device_ids:
-                    meta[device_id] = async_redact_data(
-                        client.device_metadata(device_id),
-                        {
-                            "access_token",
-                            "api_key",
-                            "email",
-                            "owner",
-                            "password",
-                            "refresh_token",
-                            "secret",
-                            "token",
-                        },
-                    )
-                diagnostics["device_metadata"] = meta
+            meta = {}
+            for device_id in device_ids:
+                meta[device_id] = async_redact_data(
+                    client.device_metadata(device_id),
+                    {
+                        "access_token",
+                        "api_key",
+                        "email",
+                        "owner",
+                        "password",
+                        "refresh_token",
+                        "secret",
+                        "token",
+                    },
+                )
+            diagnostics["device_metadata"] = meta
 
         except Exception as err:
             diagnostics["client_error"] = str(err)
 
-    return diagnostics
+    return _alias_device_ids(diagnostics, client.device_ids if client else [])
+
+
+def _alias_device_ids(data: dict[str, Any], device_ids: list[str]) -> dict[str, Any]:
+    """Replace each cloud device id with a stable alias such as ``device_1``.
+
+    Diagnostics get pasted into public issues. The id names a fan in
+    Fanimation's cloud, so it is hidden, but everything recorded about one
+    device must still read as one device: the alias is the same wherever that
+    id appears, as a key, as a value or inside a message.
+    """
+    aliases = {device_id: f"device_{n}" for n, device_id in enumerate(device_ids, start=1)}
+    if not aliases:
+        return data
+
+    def alias_text(text: str) -> str:
+        for device_id, alias in aliases.items():
+            text = text.replace(device_id, alias)
+        return text
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return alias_text(value)
+        if isinstance(value, dict):
+            return {alias_text(k) if isinstance(k, str) else k: walk(v) for k, v in value.items()}
+        if isinstance(value, list | tuple | set):
+            return [walk(item) for item in value]
+        return value
+
+    aliased: dict[str, Any] = walk(data)
+    return aliased
 
 
 def _format_exception(exc: Exception | None) -> dict[str, str] | None:

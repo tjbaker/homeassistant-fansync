@@ -66,6 +66,11 @@
         "name": "Up light"
       }
     },
+    "sensor": {
+      "error": {
+        "name": "Error"
+      }
+    },
     "switch": {
       "light_installed": {
         "name": "Light installed"
@@ -73,6 +78,17 @@
       "home_away": {
         "name": "Home Away"
       }
+    }
+  },
+  "exceptions": {
+    "light_hidden_by_app": {
+      "message": "The Fanimation app marked this fan as having no light kit. Change it in the app to restore the light."
+    },
+    "write_failed": {
+      "message": "The command could not be sent to the Fanimation cloud ({error}). Nothing was changed."
+    },
+    "write_timeout": {
+      "message": "The Fanimation cloud did not answer in time. The command may not have been applied."
     }
   }
 }

@@ -12,30 +12,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
-
-
-async def test_set_ack_status_immediate_push(hass: HomeAssistant, mock_websocket) -> None:
+async def test_set_ack_status_immediate_push(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that set ack with status data triggers push callback."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -45,12 +45,12 @@ async def test_set_ack_status_immediate_push(hass: HomeAssistant, mock_websocket
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator for push ack scenario."""
             # Initial connection
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("id")
+            yield login_ok()
+            yield lst_device_ok("id")
             # Set ACK with status data (ID 3, no reconnect with state=OPEN)
             yield json.dumps(
                 {

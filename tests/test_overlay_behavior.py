@@ -12,37 +12,41 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 import time
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
-class OverlayClient:
-    def __init__(self, confirm_delay: float = 0.2):
+class OverlayClient(FakeFanSyncClient):
+    def __init__(self, confirm_delay: float = 0.2) -> None:
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_ids = ["dev"]
         self.device_id = "dev"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
         self._confirm_delay = confirm_delay
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id=None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data, *, device_id=None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         # Simulate delayed confirmation by invoking callback after a small delay
         self.status.update(data)
         if self._cb:
             self._cb(self.device_id, dict(self.status))
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 
@@ -59,20 +63,23 @@ async def setup(hass: HomeAssistant, client: OverlayClient) -> None:
         await hass.async_block_till_done()
 
 
-async def test_overlay_ignores_interim_update_then_confirms(hass: HomeAssistant):
+async def test_overlay_ignores_interim_update_then_confirms(hass: HomeAssistant) -> None:
     client = OverlayClient()
     await setup(hass, client)
 
     # monkeypatch time.monotonic to control overlay window
     base = time.monotonic()
 
-    def fake_monotonic():
-        return fake_monotonic.t
+    class _FakeMonotonic:
+        t = base
 
-    fake_monotonic.t = base
+        def __call__(self) -> float:
+            return self.t
+
+    fake_monotonic = _FakeMonotonic()
 
     with patch(
-        "custom_components.fansync.fan.time.monotonic", side_effect=lambda: fake_monotonic()
+        "custom_components.fansync.entity.time.monotonic", side_effect=lambda: fake_monotonic()
     ):
         # Initiate change to 55
         await hass.services.async_call(

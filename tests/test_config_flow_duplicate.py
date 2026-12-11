@@ -12,11 +12,12 @@
 
 from __future__ import annotations
 
+from homeassistant.core import HomeAssistant
 from homeassistant import data_entry_flow
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
-async def test_config_flow_duplicate_unique_id(hass):
+async def test_config_flow_duplicate_unique_id(hass: HomeAssistant) -> None:
     # Existing entry with same email unique_id
     entry = MockConfigEntry(
         domain="fansync",

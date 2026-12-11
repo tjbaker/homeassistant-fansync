@@ -24,7 +24,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 # Ensure project root is on sys.path for direct module imports in tests
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -41,6 +41,8 @@ if str(ROOT) not in sys.path:
 # later HA import is a no-op.
 import custom_components  # noqa: E402
 
+from tests.fakes import FakeFanSyncClient  # noqa: E402
+
 
 @pytest.fixture
 def mock_config_entry() -> MockConfigEntry:
@@ -54,7 +56,7 @@ def mock_config_entry() -> MockConfigEntry:
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> Generator[Any]:
     yield
 
 
@@ -75,43 +77,12 @@ def mock_executor_for_ssl() -> Generator[None]:
 
 
 @pytest.fixture
-def mock_client():
-    class _Mock:
-        def __init__(self):
-            self.status = {"H00": 1, "H02": 41, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
-            self.device_id = "test-device"
-            self.device_ids = [self.device_id]
-            self.profile = {}
-            self._status_callback = None
-
-        async def async_connect(self):
-            return None
-
-        async def async_disconnect(self):
-            return None
-
-        async def async_get_status(self, device_id: str | None = None):
-            # Return flat status dict for this mock device; empty dict for unknown device_id.
-            # Supports optional device_id for compatibility with legacy single-device and
-            # newer multi-device caller paths.
-            if device_id is None or device_id == self.device_id:
-                return self.status
-            return {}
-
-        async def async_set(self, data, *, device_id: str | None = None):
-            self.status.update(data)
-
-        def device_profile(self, device_id: str) -> dict:
-            return self.profile
-
-        def set_status_callback(self, callback) -> None:
-            self._status_callback = callback
-
-    return _Mock()
+def mock_client() -> FakeFanSyncClient:
+    return FakeFanSyncClient()
 
 
 @pytest.fixture
-def patch_client(mock_client):
+def patch_client(mock_client: FakeFanSyncClient) -> Generator[Any]:
     instance = mock_client
     # Patch where the class is referenced in platform modules to avoid real network calls
     with (
@@ -123,7 +94,7 @@ def patch_client(mock_client):
 
 
 @pytest.fixture
-def ensure_fansync_importable():
+def ensure_fansync_importable() -> Generator[Any]:
     """Ensure the custom_components.fansync package trees are importable for tests.
 
     Relies on ROOT being added to sys.path above and HA's enable_custom_integrations fixture.
@@ -143,7 +114,7 @@ def ensure_fansync_importable():
 
 
 @pytest.fixture
-def mock_websocket():
+def mock_websocket() -> Any:
     """Create a mock WebSocket for testing async websockets library.
 
     Returns a mock that simulates WebSocket protocol:
@@ -161,7 +132,7 @@ def mock_websocket():
     # Track all sent requests
     mock_ws.sent_requests = []
 
-    async def track_send(msg):
+    async def track_send(msg: Any) -> None:
         """Track sent requests for test inspection.
 
         Note: Let JSONDecodeError propagate - tests should not send malformed JSON.

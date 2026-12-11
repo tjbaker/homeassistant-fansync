@@ -34,7 +34,7 @@ format-check: ## Check Black formatting
 	$(PY) -m black --check --line-length 100 custom_components/ tests/
 
 type-check: ## Run mypy
-	$(PY) -m mypy custom_components/fansync --check-untyped-defs
+	$(PY) -m mypy custom_components/fansync tests
 
 check: coverage lint format-check type-check ## Run every check CI runs
 

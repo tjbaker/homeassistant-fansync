@@ -13,12 +13,12 @@
 """Test early device registry update on initial setup."""
 
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.const import DOMAIN
 
@@ -44,6 +44,9 @@ async def test_device_registry_updated_before_first_refresh(hass: HomeAssistant)
         pass
 
     mock_client.async_connect = mock_connect
+    # Teardown unloads the entry; a client that cannot be awaited fails it and
+    # leaves the coordinator's listeners and refresh timer behind.
+    mock_client.async_disconnect = AsyncMock()
 
     # Create config entry
     entry = MockConfigEntry(
@@ -90,7 +93,9 @@ async def test_early_registry_handles_missing_profile_gracefully(
     mock_client = MagicMock()
     mock_client.device_id = "test_device_456"
     mock_client.device_ids = ["test_device_456"]
-    mock_client.device_profile.return_value = None  # No profile data available yet
+    # No profile yet. The real client answers an unknown device with an empty dict.
+    mock_client.device_profile.return_value = {}
+    mock_client.device_metadata.return_value = {}
     mock_client.ws_timeout_seconds.return_value = 30
 
     async def mock_connect() -> None:
@@ -200,7 +205,7 @@ async def test_early_registry_handles_exception_gracefully(hass: HomeAssistant) 
     mock_client.device_id = None
 
     # Accessing device_ids raises AttributeError (simulates missing attribute)
-    def _raise_device_ids_error(self) -> list[str]:
+    def _raise_device_ids_error(self: Any) -> list[str]:
         raise AttributeError("device_ids not available")
 
     type(mock_client).device_ids = property(_raise_device_ids_error)

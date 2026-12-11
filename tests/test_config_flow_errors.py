@@ -12,9 +12,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import Mock, patch
 
-import httpx
+import httpx2
 from homeassistant import data_entry_flow
 from homeassistant.core import HomeAssistant
 
@@ -27,7 +29,7 @@ async def test_config_flow_cannot_connect(hass: HomeAssistant) -> None:
     # Test generic connection error
     with patch(
         "custom_components.fansync.config_flow.FanSyncClient.async_connect",
-        side_effect=httpx.ConnectError("Connection refused"),
+        side_effect=httpx2.ConnectError("Connection refused"),
     ):
         result2 = await hass.config_entries.flow.async_configure(
             result["flow_id"],
@@ -66,10 +68,10 @@ async def test_config_flow_invalid_auth(hass: HomeAssistant) -> None:
 
     # Test authentication error
     mock_response = Mock(status_code=401)
-    mock_request = Mock(spec=httpx.Request)
+    mock_request = Mock(spec=httpx2.Request)
     with patch(
         "custom_components.fansync.config_flow.FanSyncClient.async_connect",
-        side_effect=httpx.HTTPStatusError(
+        side_effect=httpx2.HTTPStatusError(
             "Unauthorized", request=mock_request, response=mock_response
         ),
     ):
@@ -88,16 +90,14 @@ async def test_config_flow_no_devices(hass: HomeAssistant) -> None:
     assert result["type"] == data_entry_flow.FlowResultType.FORM
 
     # Mock a client that connects successfully but has no devices
-    class EmptyClient:
-        def __init__(self, *args, **kwargs):
-            pass
+    class EmptyClient(FakeFanSyncClient):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__()
+            # No id and no listed devices: device_ids is empty.
+            self.device_id = ""
 
-        async def async_connect(self):
+        async def async_connect(self) -> None:
             pass
-
-        @property
-        def device_ids(self):
-            return []
 
     with patch(
         "custom_components.fansync.config_flow.FanSyncClient",

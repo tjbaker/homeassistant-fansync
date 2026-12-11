@@ -18,22 +18,17 @@ could otherwise grow coordinator.data and the diagnostics dicts unboundedly.
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str) -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 
 
 def _push_for(device: str, status: dict[str, int]) -> str:
@@ -45,9 +40,12 @@ def _push_for(device: str, status: dict[str, int]) -> str:
 async def test_push_for_unknown_device_is_ignored(hass: HomeAssistant) -> None:
     seen: list[tuple[str, dict[str, int]]] = []
 
-    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -57,10 +55,10 @@ async def test_push_for_unknown_device_is_ignored(hass: HomeAssistant) -> None:
         http.post.return_value.raise_for_status.return_value = None
         ws = ws_connect.return_value
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")  # known device set = {"dev"}
+            yield login_ok()
+            yield lst_device_ok("dev")  # known device set = {"dev"}
             yield _push_for("stranger", {"H02": 99})  # unknown -> must be dropped
             yield _push_for("dev", {"H02": 44})  # known -> delivered
             while True:

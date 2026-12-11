@@ -11,16 +11,23 @@
 # limitations under the License.
 
 # Development requirements for CI and local checks
-black==26.10.1
-homeassistant==2026.10.4
+black==26.12.0
+homeassistant==2026.12.2
 mypy==2.4.1
 pycares==5.2.1
-# pytest and pytest-cov are intentionally unpinned: pytest-homeassistant-custom-component
-# pins exact versions of both, so pip resolves them from its requirements.
-pytest-homeassistant-custom-component==0.13.375
+# Home Assistant's own test package, versioned with Home Assistant and pinning the
+# matching release: bump the two together. pytest itself is intentionally not
+# listed, so pip takes the version that package requires. It does not bring
+# pytest-cov, which the coverage gate needs.
+pytest-cov==7.1.0
+pytest-homeassistant==2026.12.2
 pre-commit==4.7.0
 ruff==0.17.6
 # Runtime deps required by integration (for local tests). httpx is intentionally
 # not listed: homeassistant pins its exact version, so pip installs it from there
 # and a separate pin here can only conflict.
-websockets==17.4
+# websockets is held at the version the Home Assistant image ships (its
+# constraint is >=15.0.1 and the container installs exactly that), so the tests
+# run on what users run. dependabot is told to leave it alone; raise it by hand
+# when the image moves.
+websockets==15.0.1

@@ -12,34 +12,32 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import httpx2
+from unittest.mock import MagicMock
 import json
 from unittest.mock import patch, AsyncMock
 
 from homeassistant.core import HomeAssistant
-
-
-def _login_ok():
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 
 
 def _push_status(status: dict[str, int]) -> str:
     return json.dumps({"status": "ok", "response": "evt", "data": {"status": status}, "id": 999})
 
 
-async def test_client_push_loop_invokes_callback(hass: HomeAssistant):
+async def test_client_push_loop_invokes_callback(hass: HomeAssistant) -> None:
     from custom_components.fansync.client import FanSyncClient
 
     seen: list[dict[str, int]] = []
 
-    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -51,10 +49,10 @@ async def test_client_push_loop_invokes_callback(hass: HomeAssistant):
         ws.connect.return_value = None
 
         # Return login, device list, then a push event
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             yield _push_status({"H00": 1, "H02": 44, "H06": 0, "H01": 0})
             while True:
                 yield TimeoutError("timeout")

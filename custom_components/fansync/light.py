@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time  # noqa: F401  retained as a module-level patch seam for tests
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,7 +24,7 @@ from homeassistant.components.light import (
     LightEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -33,13 +32,12 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .client import FanSyncClient
 from .const import (
-    CONFIRM_INITIAL_DELAY_SEC,  # noqa: F401  retained as a patch seam for tests
-    DOMAIN,
     KEY_LIGHT_BRIGHTNESS,
     KEY_LIGHT_COLOR_TEMP,
     KEY_LIGHT_POWER,
     KEY_UPLIGHT_BRIGHTNESS,
     KEY_UPLIGHT_POWER,
+    entity_unique_id,
     ha_brightness_to_pct,
     lightless_signal,
     pct_to_ha_brightness,
@@ -82,7 +80,7 @@ async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
+) -> None:
     runtime_data = entry.runtime_data
     coordinator: FanSyncCoordinator = runtime_data["coordinator"]
     client: FanSyncClient = runtime_data["client"]
@@ -102,7 +100,7 @@ async def async_setup_entry(
 
     # Devices with no physical light: the user's per-device option plus devices
     # the cloud marks lightless (properties.hideLightDimmer, see issue #199).
-    all_ids = getattr(client, "device_ids", []) or (list(data) if isinstance(data, dict) else [])
+    all_ids = client.device_ids or (list(data) if isinstance(data, dict) else [])
     lightless = resolve_lightless_devices(entry.options, all_ids) | cloud_lightless_devices(
         client, all_ids
     )
@@ -138,23 +136,19 @@ async def async_setup_entry(
 
     async_add_entities(entities)
 
-    async def _on_lightless_changed(new_lightless: set[str]) -> None:
-        """Add or remove Light entities in place when the lightless set changes."""
-        ent_reg = er.async_get(hass)
-        for key in list(active):
-            if key[0] not in new_lightless:
-                continue
-            entity = active.pop(key)
-            if entity.entity_id and ent_reg.async_get(entity.entity_id):
-                # Removing the registry entry makes the platform remove the entity.
-                ent_reg.async_remove(entity.entity_id)
-            else:
-                await entity.async_remove()
+    @callback
+    def _add_missing() -> None:
+        """Create the Light of any lit device that does not have one yet.
+
+        Runs on every coordinator update as well as on a lightless change: a
+        device whose status could not be read during setup has no light channel
+        to show then, and used to stay without a Light until a reload.
+        """
         current = coordinator.data or {}
         added: list[FanSyncLight] = []
         if isinstance(current, dict):
             for did, status in current.items():
-                if did in new_lightless:
+                if did in lightless:
                     continue
                 for channel in _channels_for(status):
                     if (did, channel.unique_suffix) in active:
@@ -164,9 +158,26 @@ async def async_setup_entry(
         if added:
             async_add_entities(added)
 
+    async def _on_lightless_changed(new_lightless: set[str]) -> None:
+        """Add or remove Light entities in place when the lightless set changes."""
+        nonlocal lightless
+        lightless = set(new_lightless)
+        ent_reg = er.async_get(hass)
+        for key in list(active):
+            if key[0] not in lightless:
+                continue
+            entity = active.pop(key)
+            if entity.entity_id and ent_reg.async_get(entity.entity_id):
+                # Removing the registry entry makes the platform remove the entity.
+                ent_reg.async_remove(entity.entity_id)
+            else:
+                await entity.async_remove()
+        _add_missing()
+
     entry.async_on_unload(
         async_dispatcher_connect(hass, lightless_signal(entry.entry_id), _on_lightless_changed)
     )
+    entry.async_on_unload(coordinator.async_add_listener(_add_missing))
 
 
 class FanSyncLight(FanSyncOptimisticEntity, LightEntity):
@@ -188,7 +199,7 @@ class FanSyncLight(FanSyncOptimisticEntity, LightEntity):
         self._attr_translation_key = (
             DOWN_LIGHT_NAMED if channel is DOWN_LIGHT and has_up_light else channel.translation_key
         )
-        self._attr_unique_id = f"{DOMAIN}_{self._device_id}_{channel.unique_suffix}"
+        self._attr_unique_id = entity_unique_id(self._device_id, channel.unique_suffix)
         # Each device carries its own model-specific preset list; None or empty
         # means the light is brightness-only.
         self._color_temp_presets: tuple[int, ...] = ()
