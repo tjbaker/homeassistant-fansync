@@ -44,7 +44,7 @@ services:
       # Persistent HA config (survives restarts, preserves your test setup)
       - ha-config:/config
       
-      # Dev config for skipping auth (see dev-config/README.md)
+      # Dev config: debug logging and a small recorder (see dev-config/README.md)
       - ./dev-config/configuration.yaml:/config/configuration.yaml:ro
       - ./dev-config/automations.yaml:/config/automations.yaml:ro
       - ./dev-config/scripts.yaml:/config/scripts.yaml:ro

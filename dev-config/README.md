@@ -23,7 +23,6 @@ This directory contains a pre-configured Home Assistant setup for local Docker d
 Start with `make docker-up`, restart after code changes with `make docker-restart`, and follow the integration's log lines with `make docker-logs` (add `FILTER=websockets`, or any regex on the logger name, to follow something else). `make help` lists every target.
 
 This configuration provides:
-- **No authentication** for localhost (trusted network)
 - **Fast startup** (minimal recorder, 1-day history)
 - **Pre-configured** components (frontend, config, mobile_app, etc.)
 - **Debug logging enabled** for FanSync (all modules); `httpx`/`websockets` debug is commented out in `configuration.yaml` and can be enabled for connection problems (note they print the session token)
@@ -32,7 +31,7 @@ This configuration provides:
 
 ## Files
 
-- `configuration.yaml` - Main HA config with trusted network auth
+- `configuration.yaml` - Main HA config: debug logging, a small recorder, the default components
 - `automations.yaml`, `scripts.yaml`, `scenes.yaml` - Empty (HA requires these)
 
 ## Customization
@@ -41,11 +40,7 @@ This configuration provides:
 
 **Change location/timezone:** Edit the `homeassistant:` section in `configuration.yaml`
 
-## Known Warnings on HA 2026.9+
-
-**"Confirm new HTTP server configuration"** dialog on first start of a new image: click **Confirm**. The listed values (trusted proxies, X-Forwarded-For, IP banning off) are exactly the `http:` block from `configuration.yaml`. Reverting would bring back the login prompt.
-
-**"The HTTP YAML configuration is deprecated"** repair: click **Ignore**. HA 2026.9 moved `http:` settings to the UI and imported ours into the persistent `ha-config` volume. The YAML block is kept deliberately so `docker compose down -v` still gives a login-free instance; YAML import stops working in HA 2027.2, at which point the block must be removed and the same values set under Settings > System > Network.
+**HTTP settings** (trusted proxies, IP banning) are set in the UI under Settings > System > Network, not in `configuration.yaml`: Home Assistant deprecated the `http:` YAML block in 2026.9 and raises a repair for it.
 
 **Reset everything:** `make docker-reset` (runs `docker compose down -v` then `up -d`; deletes the config volume)
 

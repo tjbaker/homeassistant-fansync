@@ -452,7 +452,7 @@ Get a local Home Assistant instance running in seconds:
 
 ```bash
 make docker-up            # Start HA with your code mounted, at http://localhost:8123
-# No login after first setup. Edit code, then:
+# Create a local account on first start. Edit code, then:
 make docker-restart       # See changes in ~10 seconds
 make docker-logs          # Follow the integration's loggers
 make docker-logs FILTER='fansync|websockets'   # ...or any loggers, by name
