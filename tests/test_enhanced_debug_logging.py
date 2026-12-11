@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import httpx
 import json
 import logging
 import time
@@ -33,18 +34,17 @@ from custom_components.fansync.const import (
     KEY_SPEED,
 )
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tests.helpers import mock_http_client
 
 
 @pytest.fixture
 def mock_httpx_client():
-    """Mock httpx.Client for FanSyncClient."""
-    with patch("custom_components.fansync.client.httpx.Client") as mock_client_cls:
-        mock_instance = MagicMock()
-        mock_resp = Mock()
-        mock_resp.json.return_value = {"token": "test-token"}
-        mock_resp.raise_for_status = Mock()
-        mock_instance.post.return_value = mock_resp
-        mock_client_cls.return_value = mock_instance
+    """Mock Home Assistant's shared HTTP client for FanSyncClient."""
+    mock_instance = mock_http_client("test-token")
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_instance,
+    ):
         yield mock_instance
 
 
@@ -91,7 +91,6 @@ async def test_config_flow_connection_error_logged(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ):
     """Test that config flow connection errors are logged at DEBUG level."""
-    import httpx
 
     with caplog.at_level(logging.DEBUG, logger="custom_components.fansync.config_flow"):
         with patch("custom_components.fansync.config_flow.FanSyncClient") as mock_client_cls:
@@ -226,12 +225,7 @@ async def test_client_token_refresh_logged(
     client._ws = None
     client._token = None  # Force token refresh
 
-    mock_http = MagicMock()
-    mock_resp = Mock()
-    mock_resp.json.return_value = {"token": "new-token"}
-    mock_resp.raise_for_status = Mock()
-    mock_http.post.return_value = mock_resp
-    client._http = mock_http
+    client._http = mock_http_client("new-token")
 
     mock_ws = MagicMock()
     mock_ws.send = AsyncMock()

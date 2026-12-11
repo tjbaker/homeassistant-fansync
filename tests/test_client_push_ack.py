@@ -12,12 +12,15 @@
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
@@ -35,7 +38,10 @@ async def test_set_ack_status_immediate_push(hass: HomeAssistant, mock_websocket
     """Test that set ack with status data triggers push callback."""
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

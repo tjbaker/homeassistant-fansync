@@ -256,7 +256,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
             if (http_t, ws_t) == (applied_http, applied_ws):
                 return
             try:
-                await hass.async_add_executor_job(client.apply_timeouts, http_t, ws_t)
+                client.apply_timeouts(http_t, ws_t)
             except Exception as exc:  # pragma: no cover
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("apply_timeouts failed: %s", exc)

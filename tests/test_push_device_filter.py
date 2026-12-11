@@ -18,12 +18,15 @@ could otherwise grow coordinator.data and the diagnostics dicts unboundedly.
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
+from tests.helpers import mock_http_client
 
 
 def _login_ok() -> str:
@@ -47,7 +50,10 @@ async def test_push_for_unknown_device_is_ignored(hass: HomeAssistant) -> None:
 
     c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

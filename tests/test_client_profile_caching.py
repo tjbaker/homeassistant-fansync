@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import httpx
 import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
@@ -67,7 +69,10 @@ async def test_profile_caching_success(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -136,7 +141,10 @@ async def test_profile_caching_no_profile_in_response(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -201,7 +209,10 @@ async def test_profile_caching_empty_profile(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -262,7 +273,10 @@ async def test_profile_caching_with_keyerror(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -321,7 +335,10 @@ async def test_profile_caching_with_wrong_type(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -394,7 +411,10 @@ async def test_profile_caching_multiple_devices(hass: HomeAssistant, mock_websoc
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -466,7 +486,10 @@ async def test_profile_caching_updates_existing(hass: HomeAssistant, mock_websoc
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -524,7 +547,10 @@ async def test_profile_retrieval_returns_shallow_copy(hass: HomeAssistant, mock_
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -584,7 +610,10 @@ async def test_profile_caching_exception_in_try_block(
             yield json.dumps({"status": "ok", "response": "evt", "data": {}})
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
