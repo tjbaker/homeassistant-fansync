@@ -4,6 +4,43 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [0.12.0](https://github.com/tjbaker/homeassistant-fansync/compare/0.11.1...0.12.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* Home Assistant 2026.11.0 or newer is required.
+
+* require Home Assistant 2026.11 ([#312](https://github.com/tjbaker/homeassistant-fansync/issues/312)) ([6660a93](https://github.com/tjbaker/homeassistant-fansync/commit/6660a93cbfd0301b4f2ed80deb26a338e08f8ba0))
+
+
+### Features
+
+* add read-only Error sensor for the H0E fault register ([#291](https://github.com/tjbaker/homeassistant-fansync/issues/291)) ([a23b0ee](https://github.com/tjbaker/homeassistant-fansync/commit/a23b0eefd0c9a34534d8181a2e5705cae496d389))
+* add up light entity for dual-light fans ([#290](https://github.com/tjbaker/homeassistant-fansync/issues/290)) ([f98c858](https://github.com/tjbaker/homeassistant-fansync/commit/f98c858a49b72fd524ce2b487499fd30df116bfa))
+
+
+### Bug Fixes
+
+* add Home Away, Error and Light entities when first reported ([#301](https://github.com/tjbaker/homeassistant-fansync/issues/301)) ([640c8d6](https://github.com/tjbaker/homeassistant-fansync/commit/640c8d6c61a2834aca09585b9be9a3ac18620f17))
+* build config flow schemas with probatio for HA 2026.10 ([#266](https://github.com/tjbaker/homeassistant-fansync/issues/266)) ([3230e65](https://github.com/tjbaker/homeassistant-fansync/commit/3230e65c36a1025c4d9aa3be013ea60649fb0d40))
+* close the socket when a reconnect's login fails ([#302](https://github.com/tjbaker/homeassistant-fansync/issues/302)) ([942dd2b](https://github.com/tjbaker/homeassistant-fansync/commit/942dd2b41065a31746d66aed8e886c62714eec4d))
+* remove the options listener when the entry unloads ([#317](https://github.com/tjbaker/homeassistant-fansync/issues/317)) ([f5d5480](https://github.com/tjbaker/homeassistant-fansync/commit/f5d5480e47ffea2be6fefd4f7087b96ed27b7027))
+* report reauth connection failures like setup does ([#313](https://github.com/tjbaker/homeassistant-fansync/issues/313)) ([dfbae79](https://github.com/tjbaker/homeassistant-fansync/commit/dfbae79504ca3bd445095d58c5e964983ccf816b))
+* revert failed writes and stop counting idle as reconnecting ([#300](https://github.com/tjbaker/homeassistant-fansync/issues/300)) ([6ac62a4](https://github.com/tjbaker/homeassistant-fansync/commit/6ac62a4a634da6f332f0b86363fe128e165a76cb))
+* start reauthentication when a background reconnect is refused ([#309](https://github.com/tjbaker/homeassistant-fansync/issues/309)) ([77fb9dc](https://github.com/tjbaker/homeassistant-fansync/commit/77fb9dc58774821142c75d80f126a53df31dc0cb))
+* stop reading package metadata when building diagnostics ([#319](https://github.com/tjbaker/homeassistant-fansync/issues/319)) ([a69ecd5](https://github.com/tjbaker/homeassistant-fansync/commit/a69ecd5206b2bb7f38998cf684521030c86c5213))
+* stop reporting an idle socket as a receive error ([#306](https://github.com/tjbaker/homeassistant-fansync/issues/306)) ([f2fbaf3](https://github.com/tjbaker/homeassistant-fansync/commit/f2fbaf334a74cf02af8da11172c2979a46167c54))
+* stop reporting every register as changed on the first poll ([#322](https://github.com/tjbaker/homeassistant-fansync/issues/322)) ([5ec3971](https://github.com/tjbaker/homeassistant-fansync/commit/5ec3971196ff0bc08e799a8806421eb2d4b1e5aa))
+* stop using DeviceInfo as a mapping and the UNDEFINED alias ([#295](https://github.com/tjbaker/homeassistant-fansync/issues/295)) ([13df3f8](https://github.com/tjbaker/homeassistant-fansync/commit/13df3f8cba1772b1db7f17443fd79bffba6b907a))
+
+
+### Code Refactoring
+
+* remove leftover guards and split up setup ([#318](https://github.com/tjbaker/homeassistant-fansync/issues/318)) ([9edd927](https://github.com/tjbaker/homeassistant-fansync/commit/9edd9274d0a2a6d290f8bce74096f36d66737312))
+* share command recording and reconnect handling in the client ([#314](https://github.com/tjbaker/homeassistant-fansync/issues/314)) ([8a2b8e6](https://github.com/tjbaker/homeassistant-fansync/commit/8a2b8e630d2227d8ee59f9960801e2708740c9e2))
+* share connect code and use the async HTTP client ([#305](https://github.com/tjbaker/homeassistant-fansync/issues/305)) ([04f27c2](https://github.com/tjbaker/homeassistant-fansync/commit/04f27c285b84dd955cbb74967536432bd04b5d5e))
+
 ## [0.11.1](https://github.com/tjbaker/homeassistant-fansync/compare/0.11.0...0.11.1) (2026-10-02)
 
 
