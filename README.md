@@ -36,7 +36,7 @@ Custom Home Assistant integration for Fanimation FanSync devices with cloud push
 ### Device Control
 - **Fan:** On/off, speed, direction, preset modes (normal, fresh_air). Direction is hidden on fans the app marks as not reversible.
 - **Light:** On/off, brightness, and color temperature on tunable-white fixtures (fixed-temperature lights stay brightness-only). Fans with two lights (the LD5 receivers, such as the TorchAire64-FD6R1LD5) get an **Up light** and a **Down light**; both share one color temperature, as in the Fanimation app. Color temperature steps follow the receiver: five (2700 to 5000 K) for L4, L5 and LD5, three (3000 to 5000 K) for L3. L0 to L2 receivers have no color temperature.
-- **Home Away** switch: the Fanimation app's Home Away mode, on fans that report it. Turning it on stops the fan; turning the fan on again ends the mode.
+- **Home Away** switch: the Fanimation app's Home Away mode, on fans that report it. Turning it on stops the fan; turning the fan on again ends the mode. On a fan marked as having no light the switch is disabled, since the mode then only stops the fan; enable it from the device page if you want it.
 - **Error** sensor (diagnostic): the fault the fan's receiver reports, such as under voltage, stalled fault or over temperature, or `none`. Read-only, created on fans that report the fault register.
 - **Light installed** switch on each fan's device page: turn it off on a fan with no light kit to remove its phantom Light entity.
 - **Real-time Updates:** Cloud push updates for instant state synchronization

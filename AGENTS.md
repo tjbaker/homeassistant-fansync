@@ -149,7 +149,7 @@ Read this before changing anything an entity writes. These rules were learned fr
 
 The up light registers (`H09`, `H0A`) come from Fanimation's information model and have been checked on one fan, a TorchAire64-FD6R1LD5 (firmware 3.3.6): through Home Assistant, where both lights switch and the up light takes brightness, and with `make probe ARGS='--up-light'` on 2026-12-11, which showed every `H09` write reported within 2.5 s, so `H09` is not an assumable key.
 
-**Home Away (`H0D`)**, measured on the Kute60 only: turning it on stops the fan (`H0D` 1 and `H00` 0 arrive in one report), turning it off leaves the fan stopped, and a power-on write clears it. The fan reports every one of those. The switch writes `{"H0D": x}` alone and is created only for devices whose status contains the register. What the mode does to a real light is not known.
+**Home Away (`H0D`)**, measured on the Kute60 only: turning it on stops the fan (`H0D` 1 and `H00` 0 arrive in one report), turning it off leaves the fan stopped, and a power-on write clears it. The fan reports every one of those. The switch writes `{"H0D": x}` alone and is created only for devices whose status contains the register. What the mode does to a real light is not known. On a fan marked lightless (the option or the cloud's `hideLightDimmer`) the switch is disabled in the entity registry, at creation and whenever that setting changes (`_sync_home_away_enabled`); only the integration's own disabling is ever undone, never the user's.
 
 **The cloud**: a `set` is acknowledged twice, first by the cloud and then by the device. A `get` returns what the device last reported, not what was last written. State changes arrive as `device_change` pushes.
 

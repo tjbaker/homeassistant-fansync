@@ -19,7 +19,9 @@ reloads the integration and removes that fan's phantom Light entity (issue
 where people actually look for it.
 
 ``Home Away`` mirrors the Fanimation app's mode of the same name (register
-``H0D``) and is only created for fans that report that register.
+``H0D``) and is only created for fans that report that register. On a fan
+marked as having no light it is disabled: there the mode only stops the fan,
+which the fan entity already does.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -70,14 +73,56 @@ async def async_setup_entry(
     ]
     async_add_entities(entities)
     coordinator: FanSyncCoordinator = entry.runtime_data["coordinator"]
+
+    def _lightless() -> set[str]:
+        return resolve_lightless_devices(entry.options, device_ids) | cloud_lightless
+
     add_entities_when_reported(
         entry,
         coordinator,
         device_ids,
         KEY_HOME_AWAY,
-        lambda did: FanSyncHomeAwaySwitch(coordinator, client, did),
+        lambda did: FanSyncHomeAwaySwitch(
+            coordinator, client, did, enabled_default=did not in _lightless()
+        ),
         async_add_entities,
     )
+
+    @callback
+    def _follow_lightless(lightless: set[str]) -> None:
+        _sync_home_away_enabled(hass, device_ids, lightless | cloud_lightless)
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, lightless_signal(entry.entry_id), _follow_lightless)
+    )
+
+
+def _sync_home_away_enabled(
+    hass: HomeAssistant, device_ids: list[str], lightless: set[str]
+) -> None:
+    """Disable Home Away on fans that lost their light and restore it on those that got one.
+
+    Only the integration's own decision is changed: a switch the user disabled
+    stays disabled, and one the user enabled on a lightless fan is left alone
+    until that fan's light setting changes again.
+    """
+    registry = er.async_get(hass)
+    for device_id in device_ids:
+        entity_id = registry.async_get_entity_id(
+            "switch", DOMAIN, entity_unique_id(device_id, "home_away")
+        )
+        registered = registry.async_get(entity_id) if entity_id else None
+        if registered is None:
+            continue
+        if device_id in lightless and registered.disabled_by is None:
+            registry.async_update_entity(
+                registered.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+            )
+        elif (
+            device_id not in lightless
+            and registered.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        ):
+            registry.async_update_entity(registered.entity_id, disabled_by=None)
 
 
 class FanSyncHomeAwaySwitch(FanSyncOptimisticEntity, SwitchEntity):
@@ -96,10 +141,16 @@ class FanSyncHomeAwaySwitch(FanSyncOptimisticEntity, SwitchEntity):
     OVERLAY_KEYS = {KEY_HOME_AWAY}
 
     def __init__(
-        self, coordinator: FanSyncCoordinator, client: FanSyncClient, device_id: str
+        self,
+        coordinator: FanSyncCoordinator,
+        client: FanSyncClient,
+        device_id: str,
+        *,
+        enabled_default: bool = True,
     ) -> None:
         super().__init__(coordinator, client, device_id)
         self._attr_unique_id = entity_unique_id(device_id, "home_away")
+        self._attr_entity_registry_enabled_default = enabled_default
 
     @property
     def is_on(self) -> bool:

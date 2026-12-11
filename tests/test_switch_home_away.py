@@ -153,3 +153,83 @@ async def test_turning_the_fan_on_clears_home_away(
     assert writes == [{"H00": 1, "H02": 20}]  # the fan write never touches the mode
     assert hass.states.get(FAN).state == "on"
     assert hass.states.get(entity_id).state == "off"
+
+
+def _home_away_entry(hass: HomeAssistant) -> er.RegistryEntry:
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("switch", DOMAIN, f"{DOMAIN}_{DEVICE}_home_away")
+    assert entity_id is not None
+    registered = registry.async_get(entity_id)
+    assert registered is not None
+    return registered
+
+
+async def _setup_with_options(hass: HomeAssistant, lightless: list[str]) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="FanSync",
+        data={"email": "u@e.com", "password": "p", "verify_ssl": False},
+        options={"lightless_devices": lightless},
+        unique_id="home-away-lightless",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_home_away_is_disabled_on_a_fan_marked_lightless(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
+) -> None:
+    """Without a light the mode only stops the fan, which the fan entity already does."""
+    mock_client.status = {"H00": 1, "H02": 20, "H0B": 0, "H0C": 0, "H0D": 0}
+    await _setup_with_options(hass, [DEVICE])
+
+    registered = _home_away_entry(hass)
+    assert registered.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(registered.entity_id) is None
+
+
+async def test_home_away_is_enabled_on_a_fan_with_a_light(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
+) -> None:
+    mock_client.status = {"H00": 1, "H02": 20, "H0B": 0, "H0C": 0, "H0D": 0}
+    await _setup_with_options(hass, [])
+
+    registered = _home_away_entry(hass)
+    assert registered.disabled_by is None
+    assert hass.states.get(registered.entity_id).state == "off"
+
+
+async def test_home_away_follows_the_light_installed_setting(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
+) -> None:
+    mock_client.status = {"H00": 1, "H02": 20, "H0B": 0, "H0C": 0, "H0D": 0}
+    entry = await _setup_with_options(hass, [])
+
+    hass.config_entries.async_update_entry(entry, options={"lightless_devices": [DEVICE]})
+    await hass.async_block_till_done()
+    assert _home_away_entry(hass).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    hass.config_entries.async_update_entry(entry, options={"lightless_devices": []})
+    await hass.async_block_till_done()
+    assert _home_away_entry(hass).disabled_by is None
+
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_a_switch_the_user_disabled_is_not_brought_back(
+    hass: HomeAssistant, mock_client: FakeFanSyncClient, patch_client: FakeFanSyncClient
+) -> None:
+    mock_client.status = {"H00": 1, "H02": 20, "H0B": 0, "H0C": 0, "H0D": 0}
+    entry = await _setup_with_options(hass, [DEVICE])
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        _home_away_entry(hass).entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+
+    hass.config_entries.async_update_entry(entry, options={"lightless_devices": []})
+    await hass.async_block_till_done()
+
+    assert _home_away_entry(hass).disabled_by is er.RegistryEntryDisabler.USER
