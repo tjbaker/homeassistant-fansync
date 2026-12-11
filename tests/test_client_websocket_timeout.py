@@ -33,11 +33,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
-from tests.helpers import mock_http_client
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
+from tests.helpers import login_ok, mock_http_client
 
 
 def _lst_device_ok(device_id: str = "test_device") -> str:
@@ -84,7 +80,7 @@ async def test_websocket_timeout_converts_to_timeout_error(
         # Setup WebSocket mock
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("test_device")
             # Simulate timeout on subsequent recv
             while True:
@@ -142,7 +138,7 @@ async def test_websocket_timeout_during_recv_in_get_status(
         # Setup WebSocket mock
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("test_device")
             # First get_status times out - keep yielding timeouts
             while True:

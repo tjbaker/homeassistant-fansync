@@ -21,18 +21,8 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
 
 
 def _get_resp(status: dict[str, int], *, id_val: int) -> str:
@@ -47,8 +37,8 @@ async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket: Ma
         """Generator that provides responses with matching and mismatched IDs."""
         # Initial connection
         yield TimeoutError()  # no server greeting
-        yield _login_ok()
-        yield _lst_device_ok("dev")
+        yield login_ok()
+        yield lst_device_ok("dev")
         # Wait for get request
         while len(mock_websocket.sent_requests) < 3:
             yield TimeoutError("waiting for get request")

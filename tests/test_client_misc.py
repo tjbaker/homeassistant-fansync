@@ -32,18 +32,8 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
 
 
 def _get_frame(status: dict[str, int]) -> str:
@@ -68,8 +58,8 @@ async def test_recv_task_created_on_connect(hass: HomeAssistant, mock_websocket:
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
@@ -105,8 +95,8 @@ async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket: MagicMock
         # Generator that provides non-get frames then times out
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Provide non-get frames, then timeout (no get response ever comes)
             for i in range(5):
                 yield json.dumps({"status": "ok", "response": "evt", "data": {"x": i}})
@@ -152,8 +142,8 @@ async def test_push_ignores_irrelevant_frames(
         def recv_generator() -> Generator[Any]:
             """Generator for recv loop with irrelevant frames."""
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # These should be ignored by recv loop
             yield json.dumps({"status": "ok", "response": "login"})
             yield json.dumps({"status": "ok", "response": "get", "data": {"status": {"H00": 1}}})

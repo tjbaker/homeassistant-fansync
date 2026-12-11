@@ -28,17 +28,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
-from tests.helpers import mock_http_client
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str) -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 
 
 def _push_for(device: str, status: dict[str, int]) -> str:
@@ -67,8 +57,8 @@ async def test_push_for_unknown_device_is_ignored(hass: HomeAssistant) -> None:
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")  # known device set = {"dev"}
+            yield login_ok()
+            yield lst_device_ok("dev")  # known device set = {"dev"}
             yield _push_for("stranger", {"H02": 99})  # unknown -> must be dropped
             yield _push_for("dev", {"H02": 44})  # known -> delivered
             while True:

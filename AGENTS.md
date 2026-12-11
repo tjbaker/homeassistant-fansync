@@ -7,7 +7,7 @@ Instructions for AI coding agents working in this repository. This is the only s
 Custom Home Assistant integration for Fanimation FanSync smart fans and lights. It talks to Fanimation's cloud over a WebSocket, uses push updates as the primary mechanism, and falls back to polling.
 
 - **Integration domain**: `fansync`
-- **HA minimum version**: 2026.10.0, Python 3.14+ (enforced via `hacs.json`; latest-HA-only policy, no backward compatibility)
+- **HA minimum version**: 2026.11.0, Python 3.14+ (set in `hacs.json`, which the Marketplace reads; latest-HA-only policy, no backward compatibility). 2026.11 is the release that built HACS into Home Assistant as the Marketplace, so user-facing text says Marketplace, never HACS. The file is still called `hacs.json` and CI still validates with `hacs/action`.
 - **IoT class**: `cloud_push`
 - **Platforms**: `fan`, `light`, `sensor`, `switch`
 
@@ -54,7 +54,7 @@ make probe ARGS='--list'        # show the cases, no network
 make probe ARGS='--cases 1,5,L3 --out probe-report.md'
 ```
 
-Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on compatible Home Assistant versions. Reinstall the venv (`make install`) after the pinned Home Assistant changes, or local results will differ from CI.
+Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on compatible Home Assistant versions. One known gap: `pytest-homeassistant-custom-component` pins an exact Home Assistant, and when it lags, the test suite runs on a version older than the minimum in `hacs.json` (2026.10.4 against a 2026.11.0 minimum as of 2026-12). The dev container is then the only check on a supported version, so use it. Reinstall the venv (`make install`) after the pinned Home Assistant changes, or local results will differ from CI.
 
 ## Code Style
 
