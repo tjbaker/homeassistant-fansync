@@ -54,7 +54,7 @@ async def test_websocket_timeout_converts_to_timeout_error(
     This ensures consistent error handling across the codebase and prevents
     unexpected exceptions from propagating to Home Assistant's websocket API.
     """
-    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -109,7 +109,7 @@ async def test_websocket_timeout_during_recv_in_get_status(
     This simulates the real-world scenario where the cloud API is slow and
     the WebSocket recv operation times out while waiting for a response.
     """
-    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,

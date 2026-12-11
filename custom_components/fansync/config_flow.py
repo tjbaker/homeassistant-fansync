@@ -84,7 +84,6 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 user_input[CONF_EMAIL],
                 user_input[CONF_PASSWORD],
                 user_input.get(CONF_VERIFY_SSL, True),
-                enable_push=False,
                 http_timeout_s=user_input.get(CONF_HTTP_TIMEOUT, DEFAULT_HTTP_TIMEOUT_SECS),
                 ws_timeout_s=user_input.get(CONF_WS_TIMEOUT, DEFAULT_WS_TIMEOUT_SECS),
             )
@@ -232,7 +231,6 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     email,
                     password,
                     verify_ssl,
-                    enable_push=False,
                     http_timeout_s=http_timeout,
                     ws_timeout_s=ws_timeout,
                 )
@@ -290,15 +288,9 @@ class FanSyncConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class FanSyncOptionsFlowHandler(config_entries.OptionsFlow):
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        # HA 2026.1 base OptionsFlow.__init__ may not accept config_entry yet.
-        # We support 2026.1+ by guarding the call and never assigning to
-        # the deprecated self.config_entry attribute; instead, we keep our own
-        # reference in self._entry. Newer HA (e.g., 2026.2+) will accept the
-        # config_entry parameter, so this remains forward-compatible.
-        try:
-            super().__init__(config_entry)  # type: ignore[call-arg]
-        except TypeError:
-            super().__init__()
+        # Home Assistant sets the flow's own config_entry property after
+        # construction, and assigning to it is deprecated, so the entry is kept
+        # under a separate name.
         self._entry = config_entry
 
     async def async_step_init(

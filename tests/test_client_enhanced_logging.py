@@ -43,7 +43,7 @@ async def test_connection_retry_exhaustion_logs_error(
 ) -> None:
     """Test that retry exhaustion logs an ERROR message."""
     caplog.set_level("DEBUG")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -75,7 +75,7 @@ async def test_device_list_failure_logs_error(
 ) -> None:
     """Test that device list fetch failure logs an ERROR."""
     caplog.set_level("ERROR")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -111,7 +111,7 @@ async def test_json_parse_failure_logs_debug(
 ) -> None:
     """Test that JSON parse failures are logged at DEBUG level."""
     caplog.set_level("DEBUG")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -154,7 +154,7 @@ async def test_device_list_timeout_logging(
 ) -> None:
     """Test device list timeout is logged at ERROR and DEBUG levels."""
     caplog.set_level("DEBUG")
-    client = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,

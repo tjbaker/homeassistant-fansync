@@ -44,7 +44,7 @@ async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websoc
     by the background task. This test verifies the command completes
     successfully without blocking.
     """
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
@@ -94,7 +94,7 @@ async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websoc
 
 
 async def test_verify_ssl_false_sets_no_cert_check(hass: HomeAssistant, mock_websocket) -> None:
-    c = FanSyncClient(hass, "e", "p", verify_ssl=False, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=False)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,

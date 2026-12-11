@@ -36,7 +36,7 @@ async def test_reconnect_on_timeout_and_logging(hass: HomeAssistant, caplog, moc
     """Test that reconnect triggers on timeouts and logs as expected."""
     caplog.set_level(logging.DEBUG)
 
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,

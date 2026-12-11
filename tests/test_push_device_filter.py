@@ -45,7 +45,7 @@ def _push_for(device: str, status: dict[str, int]) -> str:
 async def test_push_for_unknown_device_is_ignored(hass: HomeAssistant) -> None:
     seen: list[tuple[str, dict[str, int]]] = []
 
-    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(

@@ -43,7 +43,7 @@ async def test_set_ack_with_status_triggers_callback_exactly_once(
 
     Addresses Copilot PR feedback about potential duplicate callbacks.
     """
-    client = FanSyncClient(hass, "e", "p", enable_push=True)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         """Generator that provides responses including set ack with status."""
@@ -126,7 +126,7 @@ async def test_set_ack_without_status_does_not_trigger_callback(
     This verifies that only set acks with status data trigger the callback,
     and that the absence of status data doesn't cause errors.
     """
-    client = FanSyncClient(hass, "e", "p", enable_push=True)
+    client = FanSyncClient(hass, "e", "p")
 
     def recv_generator():
         """Generator that provides set ack without status data."""

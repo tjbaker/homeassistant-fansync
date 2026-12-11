@@ -33,7 +33,7 @@ def _lst_device_ok(device_id: str = "id") -> str:
 
 async def test_set_ack_status_immediate_push(hass: HomeAssistant, mock_websocket) -> None:
     """Test that set ack with status data triggers push callback."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(

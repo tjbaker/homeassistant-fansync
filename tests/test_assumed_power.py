@@ -265,7 +265,7 @@ async def test_client_keeps_the_devices_own_acknowledgement(
     hass: HomeAssistant, mock_websocket
 ) -> None:
     """A `set` is acknowledged twice with one id; the second answer is the device's."""
-    client = FanSyncClient(hass, "e", "p", enable_push=True)
+    client = FanSyncClient(hass, "e", "p")
     release_device_ack = asyncio.Event()
 
     bootstrap = [

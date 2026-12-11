@@ -35,7 +35,7 @@ def _lst_device_ok(device_id: str = "id") -> str:
 
 async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websocket) -> None:
     """Test that async_get_status reconnects on closed socket error."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -112,7 +112,7 @@ async def test_get_reconnects_on_closed_socket(hass: HomeAssistant, mock_websock
 
 async def test_set_reconnects_on_closed_socket(hass: HomeAssistant, mock_websocket) -> None:
     """Test that async_set reconnects on closed socket error."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(

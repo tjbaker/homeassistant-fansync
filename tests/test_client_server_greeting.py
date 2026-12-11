@@ -67,7 +67,7 @@ def _make_ws(recv_responses: list[str | Exception]) -> AsyncMock:
 
 async def test_async_connect_no_greeting(hass: HomeAssistant) -> None:
     """Login succeeds when the server sends no greeting (timeout path)."""
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -96,7 +96,7 @@ async def test_async_connect_no_greeting(hass: HomeAssistant) -> None:
 async def test_async_connect_with_greeting(hass: HomeAssistant) -> None:
     """Greeting is consumed and stored; login succeeds on the next recv."""
     greeting_payload = json.dumps({"type": "hello", "server": "fansync-api"})
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -126,7 +126,7 @@ async def test_async_connect_greeting_logged_at_info(
 ) -> None:
     """Greeting receipt is logged at INFO level."""
     greeting_payload = json.dumps({"type": "hello"})
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -148,7 +148,7 @@ async def test_async_connect_no_greeting_logged_at_debug(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Absence of greeting is logged at DEBUG level."""
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -168,7 +168,7 @@ async def test_async_connect_no_greeting_logged_at_debug(
 
 async def test_ensure_ws_connected_no_greeting(hass: HomeAssistant) -> None:
     """Reconnect path: no greeting — login proceeds normally."""
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -198,7 +198,7 @@ async def test_ensure_ws_connected_no_greeting(hass: HomeAssistant) -> None:
 async def test_ensure_ws_connected_with_greeting(hass: HomeAssistant) -> None:
     """Reconnect path: greeting consumed and stored; login succeeds."""
     greeting_payload = json.dumps({"type": "hello"})
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -225,7 +225,7 @@ async def test_ensure_ws_connected_with_greeting(hass: HomeAssistant) -> None:
 async def test_greeting_stored_in_diagnostics(hass: HomeAssistant) -> None:
     """Diagnostics include last_server_greeting."""
     greeting_payload = json.dumps({"type": "hello"})
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -245,7 +245,7 @@ async def test_greeting_stored_in_diagnostics(hass: HomeAssistant) -> None:
 
 async def test_ws_greeting_timeout_constant_used(hass: HomeAssistant) -> None:
     """_ws_recv_greeting uses WS_GREETING_TIMEOUT_SEC as its timeout."""
-    c = FanSyncClient(hass, "e", "p", enable_push=False)
+    c = FanSyncClient(hass, "e", "p")
 
     timed_out: list[float] = []
 

@@ -26,7 +26,7 @@ from custom_components.fansync.client import FanSyncClient
 
 async def test_client_ssl_flag(hass: HomeAssistant, mock_websocket):
     """Ensure FanSyncClient builds HTTPX client with verify=True when configured."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(

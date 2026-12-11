@@ -45,9 +45,9 @@ def _get_frame(status: dict[str, int]):
     return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
 
 
-async def test_recv_task_created_even_without_push(hass: HomeAssistant, mock_websocket):
-    """Test that recv task is created even when enable_push=False (needed for request/response)."""
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+async def test_recv_task_created_on_connect(hass: HomeAssistant, mock_websocket):
+    """The recv task is created on connect; request/response routing needs it."""
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -73,7 +73,6 @@ async def test_recv_task_created_even_without_push(hass: HomeAssistant, mock_web
 
         try:
             # Recv task is always created (required for request/response routing)
-            # even when enable_push=False
             assert c._recv_task is not None
         finally:
             # Clean up
@@ -81,7 +80,7 @@ async def test_recv_task_created_even_without_push(hass: HomeAssistant, mock_web
 
 
 async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket):
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=False)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
@@ -123,7 +122,7 @@ async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket):
 
 async def test_push_ignores_irrelevant_frames(hass: HomeAssistant, mock_websocket):
     seen: list[dict[str, int]] = []
-    c = FanSyncClient(hass, "e", "p", verify_ssl=True, enable_push=True)
+    c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
         patch("custom_components.fansync.client.httpx.Client") as http_cls,
         patch(
