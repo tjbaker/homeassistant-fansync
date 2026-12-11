@@ -118,6 +118,25 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
         self._assumed_dirty = False
         self._next_update_trigger: str | None = "startup"
 
+    def diagnostics_data(self) -> dict[str, Any]:
+        """Polling history and observed values for the diagnostics download."""
+        return {
+            "last_update_start_utc": self._last_update_start_utc,
+            "last_update_end_utc": self._last_update_end_utc,
+            "last_update_trigger": self._last_update_trigger,
+            "last_update_timeout_devices": list(self._last_update_timeout_devices),
+            "last_update_device_count": self._last_update_device_count,
+            "last_update_success_utc": self._last_update_success_utc,
+            "last_update_duration_ms": self._last_update_duration_ms,
+            "last_poll_mismatch_keys": dict(self._last_poll_mismatch_keys),
+            "last_poll_mismatch_history": list(self._last_poll_mismatch_history),
+            "status_history": list(self._status_history),
+            # Distinct values each device has reported per register (polls and
+            # pushes only). A quantized register such as a fan's speed shows
+            # its real levels here once the user has cycled through them.
+            "observed_values": dict(self._observed_values),
+        }
+
     def last_reported_status(self, device_id: str) -> dict[str, object]:
         """Return the last device-reported status for a device (may be empty)."""
         return dict(self._last_reported.get(device_id, {}))
