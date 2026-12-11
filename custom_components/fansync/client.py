@@ -96,6 +96,7 @@ class FanSyncClient:
         self._device_meta: dict[str, dict[str, Any]] = {}
         self._device_profile: dict[str, dict[str, Any]] = {}
         self._status_callback: Callable[[str, dict[str, Any]], None] | None = None
+        self._auth_failed_callback: Callable[[], None] | None = None
         self._running: bool = False
         self._recv_task: asyncio.Task | None = None
         self._push_count: int = 0
@@ -703,6 +704,7 @@ class FanSyncClient:
                         if reconnected:
                             self._record_reconnect()
                     except Exception as reconnect_err:
+                        self._report_auth_failure(reconnect_err)
                         if _LOGGER.isEnabledFor(logging.DEBUG):
                             _LOGGER.debug(
                                 "reconnect failed: %s, backoff=%.1fs err=%s",
@@ -735,6 +737,7 @@ class FanSyncClient:
                         # here without ever yielding and freeze the event loop.
                         await asyncio.sleep(WS_RECV_SLEEP_SEC)
                 except Exception as reconnect_err:
+                    self._report_auth_failure(reconnect_err)
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug(
                             "reconnect failed after recv error: %s backoff=%.1fs err=%s",
@@ -748,6 +751,20 @@ class FanSyncClient:
         # Loop exited (client disconnected)
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug("_recv_loop exited (client disconnected)")
+
+    def _report_auth_failure(self, err: Exception) -> None:
+        """Tell the integration when a background reconnect was refused its login.
+
+        A command or a poll that hits the same refusal raises it to its caller,
+        which starts reauthentication. The receive loop has no caller, and with
+        fallback polling off nothing else would ever notice.
+        """
+        if not isinstance(err, httpx.HTTPStatusError):
+            return
+        if err.response.status_code not in (401, 403):
+            return
+        if self._auth_failed_callback is not None:
+            self.hass.loop.call_soon(self._auth_failed_callback)
 
     def _record_reconnect(self) -> None:
         self.metrics.record_reconnect()
@@ -1200,6 +1217,10 @@ class FanSyncClient:
 
     def set_status_callback(self, callback: Callable[[str, dict[str, Any]], None]) -> None:
         self._status_callback = callback
+
+    def set_auth_failed_callback(self, callback: Callable[[], None]) -> None:
+        """Register what to call when a background reconnect's login is refused."""
+        self._auth_failed_callback = callback
 
     def ws_timeout_seconds(self) -> int:
         """Expose effective WebSocket timeout for coordinators."""

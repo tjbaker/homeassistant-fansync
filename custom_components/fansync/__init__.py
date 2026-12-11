@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 from datetime import timedelta
+from functools import partial
 from typing import TypedDict
 
 import httpx
@@ -167,6 +168,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
                 _LOGGER.debug("push merge d=%s keys=%s", did, list(status.keys()))
 
         client.set_status_callback(_on_status)
+        # A password changed while Home Assistant is running is first seen by
+        # the background reconnect. Starting the flow twice is harmless: Home
+        # Assistant keeps one reauthentication flow per entry.
+        client.set_auth_failed_callback(partial(entry.async_start_reauth, hass))
         # Perform first refresh with a guard; proceed even if it times out
         try:
             # Use a first-refresh guard equal to the configured WS timeout
