@@ -52,6 +52,7 @@ class FakeFanSyncClient:
         self.last_push_monotonic: float | None = None
         self.metrics = ConnectionMetrics()
         self._status_callback: Callable[[str, dict[str, Any]], None] | None = None
+        self._auth_failed_callback: Callable[[], None] | None = None
 
     @property
     def device_ids(self) -> list[str]:
@@ -89,6 +90,9 @@ class FakeFanSyncClient:
 
     def set_status_callback(self, callback: Callable[[str, dict[str, Any]], None]) -> None:
         self._status_callback = callback
+
+    def set_auth_failed_callback(self, callback: Callable[[], None]) -> None:
+        self._auth_failed_callback = callback
 
     def ws_timeout_seconds(self) -> int:
         return int(DEFAULT_WS_TIMEOUT_SECS)
