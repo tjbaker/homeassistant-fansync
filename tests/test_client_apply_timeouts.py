@@ -14,12 +14,14 @@
 
 from __future__ import annotations
 
+import httpx
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
@@ -39,7 +41,10 @@ async def test_apply_timeouts_http_only(hass: HomeAssistant, mock_websocket) -> 
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -78,7 +83,10 @@ async def test_apply_timeouts_ws_only(hass: HomeAssistant, mock_websocket) -> No
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -117,7 +125,10 @@ async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket) -> None:
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -126,7 +137,6 @@ async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket) -> None:
         http_inst.post.return_value = type(
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
-        http_inst.close.return_value = None
 
         def recv_generator():
             yield TimeoutError()  # no server greeting
@@ -148,19 +158,22 @@ async def test_apply_timeouts_both(hass: HomeAssistant, mock_websocket) -> None:
         assert client._http_timeout_s == 25
         assert client._ws_timeout_s == 45
 
-        # Verify HTTP client was closed and recreated
-        http_inst.close.assert_called_once()
+        # The HTTP client is Home Assistant's shared one: nothing is closed or rebuilt
+        http_inst.aclose.assert_not_called()
 
         await client.async_disconnect()
 
 
 @pytest.mark.asyncio
-async def test_apply_timeouts_http_close_exception(hass: HomeAssistant, mock_websocket) -> None:
-    """Test that exceptions during HTTP client close are handled gracefully."""
+async def test_apply_timeouts_http_used_by_next_login(hass: HomeAssistant, mock_websocket) -> None:
+    """A new HTTP timeout applies to the next login request."""
     client = FanSyncClient(hass, "e", "p", http_timeout_s=10, ws_timeout_s=30)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -169,8 +182,6 @@ async def test_apply_timeouts_http_close_exception(hass: HomeAssistant, mock_web
         http_inst.post.return_value = type(
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
-        # Make close() raise an exception
-        http_inst.close.side_effect = RuntimeError("Close failed")
 
         def recv_generator():
             yield TimeoutError()  # no server greeting
@@ -186,10 +197,13 @@ async def test_apply_timeouts_http_close_exception(hass: HomeAssistant, mock_web
 
         await client.async_connect()
 
-        # Apply timeout - should handle close exception gracefully
+        assert http_inst.post.call_args.kwargs["timeout"] == 10.0
+
         client.apply_timeouts(http_timeout_s=20)
+        await client._fetch_token()
 
         assert client._http_timeout_s == 20
+        assert http_inst.post.call_args.kwargs["timeout"] == 20.0
 
         await client.async_disconnect()
 

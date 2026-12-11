@@ -25,6 +25,8 @@ TODO: Consider adding integration-style tests that measure actual timing if need
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import asyncio
 import json
 from typing import TYPE_CHECKING
@@ -37,6 +39,7 @@ from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.coordinator import FanSyncCoordinator
 from custom_components.fansync.fan import FanSyncFan
 from custom_components.fansync.light import FanSyncLight
+from tests.helpers import mock_http_client
 
 if TYPE_CHECKING:
     from tests.conftest import MockWebsocket
@@ -85,7 +88,10 @@ async def test_fan_early_termination_via_push(
     mock_websocket.recv.side_effect = recv_generator()
 
     # Mock HTTP client for authentication
-    with patch("custom_components.fansync.client.httpx.Client") as http_cls:
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_http_client(),
+    ) as http_cls:
         http_inst = http_cls.return_value
         http_inst.post.return_value = type(
             "R",
@@ -176,7 +182,10 @@ async def test_light_early_termination_via_push(
     mock_websocket.recv.side_effect = recv_generator()
 
     # Mock HTTP client
-    with patch("custom_components.fansync.client.httpx.Client") as http_cls:
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_http_client(),
+    ) as http_cls:
         http_inst = http_cls.return_value
         http_inst.post.return_value = type(
             "R",
@@ -278,7 +287,10 @@ async def test_fan_fallback_polling_without_push(
     mock_websocket.recv.side_effect = recv_generator()
 
     # Mock HTTP client
-    with patch("custom_components.fansync.client.httpx.Client") as http_cls:
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_http_client(),
+    ) as http_cls:
         http_inst = http_cls.return_value
         http_inst.post.return_value = type(
             "R",
@@ -362,7 +374,10 @@ async def test_confirmed_by_push_flag_reset(
     mock_websocket.recv.side_effect = recv_generator()
 
     # Mock HTTP client
-    with patch("custom_components.fansync.client.httpx.Client") as http_cls:
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_http_client(),
+    ) as http_cls:
         http_inst = http_cls.return_value
         http_inst.post.return_value = type(
             "R",

@@ -12,6 +12,7 @@
 
 """Tests for FanSync diagnostics."""
 
+import httpx
 import asyncio
 import json
 from typing import Any
@@ -23,6 +24,7 @@ from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.const import DOMAIN
 from custom_components.fansync.diagnostics import async_get_config_entry_diagnostics
 from custom_components.fansync.metrics import ConnectionMetrics
+from tests.helpers import mock_http_client
 
 
 async def test_diagnostics_returns_metrics(hass: HomeAssistant) -> None:
@@ -521,7 +523,10 @@ async def test_diagnostics_includes_granular_timing(hass: HomeAssistant) -> None
     mock_ws.close = AsyncMock()
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

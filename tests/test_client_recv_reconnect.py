@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import httpx
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -19,6 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
+from tests.helpers import mock_http_client
 
 
 def _login_ok() -> str:
@@ -52,7 +54,10 @@ async def test_recv_loop_checks_connection_after_timeouts(
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -116,7 +121,10 @@ async def test_recv_loop_handles_device_change_push(hass: HomeAssistant, mock_we
             yield TimeoutError("timeout")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

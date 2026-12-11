@@ -48,7 +48,7 @@ black --check --line-length 100 --include '\.py$' custom_components/ tests/
 ### Guidelines
 
 - **No real network calls**: Patch HTTP/WebSocket at the integration module paths.
-  - Patch `httpx`/client calls at: `custom_components.fansync.client.*`
+  - Patch the HTTP client at `custom_components.fansync.client.get_async_client`, with `return_value=mock_http_client()` from `tests/helpers.py`
   - Patch async WebSocket calls at: `custom_components.fansync.client.websockets.connect`
 - **Home Assistant helpers**: Use HA test helpers for flows and entries.
   - Config flow: `hass.config_entries.flow.async_init(...)`

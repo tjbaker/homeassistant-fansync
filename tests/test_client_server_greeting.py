@@ -19,6 +19,8 @@ otherwise both sides wait on each other and the login times out.
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import json
 import logging
 from unittest.mock import AsyncMock, patch
@@ -28,6 +30,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.const import WS_GREETING_TIMEOUT_SEC
+from tests.helpers import mock_http_client
 
 
 def _http_mock():
@@ -69,7 +72,10 @@ async def test_async_connect_no_greeting(hass: HomeAssistant) -> None:
     """Login succeeds when the server sends no greeting (timeout path)."""
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -98,7 +104,10 @@ async def test_async_connect_with_greeting(hass: HomeAssistant) -> None:
     greeting_payload = json.dumps({"type": "hello", "server": "fansync-api"})
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -128,7 +137,10 @@ async def test_async_connect_greeting_logged_at_info(
     greeting_payload = json.dumps({"type": "hello"})
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -150,7 +162,10 @@ async def test_async_connect_no_greeting_logged_at_debug(
     """Absence of greeting is logged at DEBUG level."""
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -170,7 +185,10 @@ async def test_ensure_ws_connected_no_greeting(hass: HomeAssistant) -> None:
     """Reconnect path: no greeting — login proceeds normally."""
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -200,7 +218,10 @@ async def test_ensure_ws_connected_with_greeting(hass: HomeAssistant) -> None:
     greeting_payload = json.dumps({"type": "hello"})
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -227,7 +248,10 @@ async def test_greeting_stored_in_diagnostics(hass: HomeAssistant) -> None:
     greeting_payload = json.dumps({"type": "hello"})
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

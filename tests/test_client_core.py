@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import httpx
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -21,6 +22,7 @@ from websockets.protocol import State
 
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
@@ -55,7 +57,10 @@ def _get_ok(status: dict[str, int] | None = None) -> str:
 async def test_connect_sets_device_id(hass: HomeAssistant, mock_websocket) -> None:
     c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -81,7 +86,7 @@ async def test_connect_sets_device_id(hass: HomeAssistant, mock_websocket) -> No
 
         try:
             assert c.device_id == "dev-123"
-            http_cls.assert_called_with(verify=True, timeout=None)
+            http_cls.assert_called_with(hass, verify_ssl=True)
         finally:
             # Clean up background task
             await c.async_disconnect()
@@ -90,7 +95,10 @@ async def test_connect_sets_device_id(hass: HomeAssistant, mock_websocket) -> No
 async def test_get_status_returns_mapping(hass: HomeAssistant, mock_websocket) -> None:
     c = FanSyncClient(hass, "e", "p", verify_ssl=False)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -140,7 +148,10 @@ async def test_get_status_returns_mapping(hass: HomeAssistant, mock_websocket) -
 async def test_async_set_triggers_callback(hass: HomeAssistant, mock_websocket) -> None:
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -201,7 +212,10 @@ async def test_async_set_triggers_callback(hass: HomeAssistant, mock_websocket) 
 async def test_async_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websocket) -> None:
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -260,7 +274,10 @@ async def test_async_set_uses_ack_status_when_present(hass: HomeAssistant, mock_
 async def test_connect_ws_login_failure_raises(hass: HomeAssistant, mock_websocket):
     c = FanSyncClient(hass, "e", "p")
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -282,7 +299,10 @@ async def test_connect_ws_login_failure_raises(hass: HomeAssistant, mock_websock
 async def test_connect_ws_timeout_then_success_retries(hass: HomeAssistant):
     c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -329,7 +349,10 @@ async def test_connect_ws_timeout_then_success_retries(hass: HomeAssistant):
 
 async def test_connect_http_error_bubbles(hass: HomeAssistant):
     c = FanSyncClient(hass, "e", "p")
-    with patch("custom_components.fansync.client.httpx.Client") as http_cls:
+    with patch(
+        "custom_components.fansync.client.get_async_client",
+        return_value=mock_http_client(),
+    ) as http_cls:
         http_inst = http_cls.return_value
         http_inst.post.side_effect = RuntimeError("boom")
         with pytest.raises(RuntimeError):

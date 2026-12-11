@@ -174,3 +174,71 @@ async def test_send_that_keeps_closing_fails_as_runtime_error(hass: HomeAssistan
 
     assert isinstance(raised.value.__cause__, ConnectionClosedError)
     assert client._pending_requests == {}
+
+
+async def test_idle_open_socket_is_not_reported_as_a_receive_error(hass: HomeAssistant) -> None:
+    client = FanSyncClient(hass, "e", "p", ws_timeout_s=0.01)
+    ws = _socket()
+
+    async def _quiet() -> str:
+        await asyncio.sleep(3600)
+        return ""
+
+    ws.recv = _quiet
+    client._ws = ws
+
+    with patch(CONNECT, new_callable=AsyncMock):
+        await _run_recv_loop(client, 0.2)
+
+    state = client.get_diagnostics_data()["connection_state"]
+    assert state["last_recv_error"] is None
+    assert state["last_recv_error_utc"] is None
+    assert state["last_recv_idle_utc"] is not None
+    assert client.metrics.websocket_errors == 0
+
+
+async def test_a_closed_socket_is_still_reported_as_a_receive_error(hass: HomeAssistant) -> None:
+    client = FanSyncClient(hass, "e", "p", ws_timeout_s=1)
+    ws = _socket()
+
+    async def _closed() -> str:
+        ws.state = State.CLOSED
+        raise ConnectionClosedError(None, None)
+
+    ws.recv = _closed
+    client._ws = ws
+
+    # The reconnect that follows fails, so the loop backs off and stays closed.
+    with patch(CONNECT, new_callable=AsyncMock, side_effect=OSError("down")):
+        await _run_recv_loop(client, 0.05)
+
+    state = client.get_diagnostics_data()["connection_state"]
+    assert state["last_recv_error"] == "ConnectionClosedError"
+    assert state["last_recv_error_utc"] is not None
+    assert state["last_recv_idle_utc"] is None
+
+
+async def test_receive_errors_on_an_open_socket_do_not_spin(hass: HomeAssistant) -> None:
+    """A receive that keeps failing while the socket reports open must yield.
+
+    Before the pause was added this loop never awaited anything that suspends,
+    so it starved the event loop: the test hung instead of failing.
+    """
+    client = FanSyncClient(hass, "e", "p", ws_timeout_s=1)
+    ws = _socket()
+    calls = 0
+
+    async def _broken() -> str:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("receive failed")
+
+    ws.recv = _broken
+    client._ws = ws
+
+    with patch(CONNECT, new_callable=AsyncMock) as connect:
+        await asyncio.wait_for(_run_recv_loop(client, 0.3), timeout=5)
+
+    assert connect.call_count == 0
+    assert 1 <= calls <= 10
+    assert client.get_diagnostics_data()["connection_state"]["last_recv_error"] == "RuntimeError"

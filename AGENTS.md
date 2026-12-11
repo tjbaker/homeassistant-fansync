@@ -86,7 +86,7 @@ Keep `requirements-dev.txt`, the `docker-compose.yml` image and `hacs.json` on c
 | File | Responsibility |
 |---|---|
 | `__init__.py` | Entry point: creates client and coordinator, registers the push callback, manages the config entry lifecycle, options listener, stale-device removal |
-| `client.py` | Async WebSocket client: HTTP login (httpx), WebSocket (websockets), token refresh, reauthentication, connection metrics |
+| `client.py` | Async WebSocket client: HTTP login (Home Assistant's shared `httpx.AsyncClient`), WebSocket (websockets), token refresh, reauthentication, connection metrics |
 | `coordinator.py` | `DataUpdateCoordinator`: push-first with fallback polling, multi-device data, device registry updates, device-reported baseline and observed values |
 | `entity.py` | `FanSyncOptimisticEntity`: shared optimistic overlay, confirmation and guard-expiry logic for fan and light |
 | `fan.py` / `light.py` | Entities: state mapping and the write payload for each command |
@@ -124,7 +124,7 @@ ConfigEntry → __init__.py → FanSyncClient (WebSocket)
 - **Capabilities resolve one way**: color-temperature support and similar capabilities are upgraded when evidence arrives and never downgraded on a single off-profile reading.
 - **Entities follow what a device reports, not what setup saw**: setup continues when the first status read fails, so nothing that depends on a status may be decided only once. The Home Away switch and the Error sensor are added by `add_entities_when_reported` and the Light by its own coordinator listener, at setup and again on every coordinator update, each once.
 - **Options apply in place**: changing which fans have no light broadcasts a dispatcher signal; the light platform adds or removes entities without reloading the entry.
-- **Async only**: 100% `async/await`, no threads. The receiver runs as a background task (`_recv_task`). Cancel tasks and clean up in `finally` blocks.
+- **Async only**: 100% `async/await`. The HTTP login awaits Home Assistant's shared client (`get_async_client`), which the integration never closes; the first connection and every reconnect share `_ws_open` and `_ws_login`. The one executor job is building the SSL context. The receiver runs as a background task (`_recv_task`). Cancel tasks and clean up in `finally` blocks.
 - **Config entry exceptions**: `ConfigEntryNotReady` for transient failures (HA retries), `ConfigEntryAuthFailed` for 401/403 (starts reauth), `RuntimeError` for connection failures.
 
 ## Device Protocol Rules
@@ -184,7 +184,7 @@ On the Kute60 it is **power changes** that go unreported, unless the same write 
 ## Testing
 
 - Tests live in `tests/` and use pytest. No real network calls. Coverage for `custom_components/fansync` must stay at or above 75% (`--cov-fail-under=75` in CI).
-- **Patch at the import path used by the module under test**, not where the object is defined (`custom_components.fansync.FanSyncClient`, `custom_components.fansync.client.websockets.connect` with `new_callable=AsyncMock`).
+- **Patch at the import path used by the module under test**, not where the object is defined (`custom_components.fansync.FanSyncClient`, `custom_components.fansync.client.websockets.connect` with `new_callable=AsyncMock`, `custom_components.fansync.client.get_async_client` with `return_value=mock_http_client()` from `tests/helpers.py`).
 - Test through integration setup with a `MockConfigEntry`. Do not instantiate entities directly, and read `entry.runtime_data`, never `hass.data`.
 - Find entities and devices through the registries by unique id or identifier, not by guessing entity ids.
 - **Client doubles extend `FakeFanSyncClient`** (`tests/fakes.py`, also the `mock_client` fixture). The integration calls the client and the coordinator without `getattr`/`hasattr` checks, exactly as it does the real ones, so a double written from scratch must provide the whole surface, an awaitable `async_disconnect` included. Do not add an existence check to the source to make a test double pass. Tests must not leave background tasks running.
