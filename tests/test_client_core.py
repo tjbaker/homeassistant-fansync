@@ -24,12 +24,8 @@ from websockets.protocol import State
 
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
 
 
 def _lst_device_ok(device_id: str = "id") -> str:
@@ -74,7 +70,7 @@ async def test_connect_sets_device_id(hass: HomeAssistant, mock_websocket: Magic
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("dev-123")
             # Keep recv loop alive
             while True:
@@ -115,7 +111,7 @@ async def test_get_status_returns_mapping(hass: HomeAssistant, mock_websocket: M
             """Generator that provides responses based on sent requests."""
             # Initial connection: login (id=1), lst_device (id=2)
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("id")
             # Get response with dynamic ID
             # Wait for get request to be sent (login=1, lst=2, get=3)
@@ -168,7 +164,7 @@ async def test_async_set_triggers_callback(hass: HomeAssistant, mock_websocket: 
             """Generator that simulates WebSocket recv with proper message ordering."""
             # Initial connection
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("id")
             # Wait for set request (login=1, lst=2, set=3)
             while len(mock_websocket.sent_requests) < 3:
@@ -234,7 +230,7 @@ async def test_async_set_uses_ack_status_when_present(
             """Generator that simulates WebSocket recv with proper message ordering."""
             # Initial connection
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("id")
             # The set ack with status (ID 3, no reconnect with state=OPEN)
             yield json.dumps(
@@ -330,7 +326,7 @@ async def test_connect_ws_timeout_then_success_retries(hass: HomeAssistant) -> N
 
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
+            yield login_ok()
             yield _lst_device_ok("dev-retry")
             # Keep recv loop alive
             while True:

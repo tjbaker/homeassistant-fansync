@@ -31,7 +31,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.const import WS_GREETING_TIMEOUT_SEC
-from tests.helpers import mock_http_client
+from tests.helpers import login_ok, mock_http_client
 
 
 def _http_mock() -> Any:
@@ -39,10 +39,6 @@ def _http_mock() -> Any:
     return type(
         "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "tok"}}
     )()
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
 
 
 def _lst_device_ok(device_id: str = "dev1") -> str:
@@ -85,7 +81,7 @@ async def test_async_connect_no_greeting(hass: HomeAssistant) -> None:
         ws = _make_ws(
             [
                 TimeoutError(),  # greeting: no greeting sent by server
-                _login_ok(),
+                login_ok(),
                 _lst_device_ok(),
                 TimeoutError(),  # keep recv loop quiet
             ]
@@ -117,7 +113,7 @@ async def test_async_connect_with_greeting(hass: HomeAssistant) -> None:
         ws = _make_ws(
             [
                 greeting_payload,  # greeting consumed before login
-                _login_ok(),
+                login_ok(),
                 _lst_device_ok(),
                 TimeoutError(),  # keep recv loop quiet
             ]
@@ -148,7 +144,7 @@ async def test_async_connect_greeting_logged_at_info(
         caplog.at_level(logging.INFO, logger="custom_components.fansync.client"),
     ):
         http_cls.return_value.post.return_value = _http_mock()
-        ws = _make_ws([greeting_payload, _login_ok(), _lst_device_ok(), TimeoutError()])
+        ws = _make_ws([greeting_payload, login_ok(), _lst_device_ok(), TimeoutError()])
         ws_connect.return_value = ws
 
         await c.async_connect()
@@ -173,7 +169,7 @@ async def test_async_connect_no_greeting_logged_at_debug(
         caplog.at_level(logging.DEBUG, logger="custom_components.fansync.client"),
     ):
         http_cls.return_value.post.return_value = _http_mock()
-        ws = _make_ws([TimeoutError(), _login_ok(), _lst_device_ok(), TimeoutError()])
+        ws = _make_ws([TimeoutError(), login_ok(), _lst_device_ok(), TimeoutError()])
         ws_connect.return_value = ws
 
         await c.async_connect()
@@ -197,9 +193,9 @@ async def test_ensure_ws_connected_no_greeting(hass: HomeAssistant) -> None:
         http_cls.return_value.post.return_value = _http_mock()
 
         # First connection (async_connect): no greeting
-        ws1 = _make_ws([TimeoutError(), _login_ok(), _lst_device_ok(), TimeoutError()])
+        ws1 = _make_ws([TimeoutError(), login_ok(), _lst_device_ok(), TimeoutError()])
         # Reconnect (_ensure_ws_connected): no greeting
-        ws2 = _make_ws([TimeoutError(), _login_ok(), TimeoutError()])
+        ws2 = _make_ws([TimeoutError(), login_ok(), TimeoutError()])
 
         ws_connect.side_effect = [ws1, ws2]
 
@@ -230,9 +226,9 @@ async def test_ensure_ws_connected_with_greeting(hass: HomeAssistant) -> None:
         http_cls.return_value.post.return_value = _http_mock()
 
         # First connection: no greeting
-        ws1 = _make_ws([TimeoutError(), _login_ok(), _lst_device_ok(), TimeoutError()])
+        ws1 = _make_ws([TimeoutError(), login_ok(), _lst_device_ok(), TimeoutError()])
         # Reconnect: greeting present
-        ws2 = _make_ws([greeting_payload, _login_ok(), TimeoutError()])
+        ws2 = _make_ws([greeting_payload, login_ok(), TimeoutError()])
 
         ws_connect.side_effect = [ws1, ws2]
 
@@ -258,7 +254,7 @@ async def test_greeting_stored_in_diagnostics(hass: HomeAssistant) -> None:
         ) as ws_connect,
     ):
         http_cls.return_value.post.return_value = _http_mock()
-        ws = _make_ws([greeting_payload, _login_ok(), _lst_device_ok(), TimeoutError()])
+        ws = _make_ws([greeting_payload, login_ok(), _lst_device_ok(), TimeoutError()])
         ws_connect.return_value = ws
 
         await c.async_connect()

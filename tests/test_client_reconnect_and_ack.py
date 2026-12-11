@@ -22,22 +22,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
-from tests.helpers import mock_http_client
+from tests.helpers import get_ok, login_ok, lst_device_ok, mock_http_client
 from custom_components.fansync.client import FanSyncClient
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
-
-
-def _get_ok(status: dict[str, int]) -> str:
-    return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
 
 
 async def test_set_uses_ack_status_when_present(
@@ -67,8 +53,8 @@ async def test_set_uses_ack_status_when_present(
         def recv_generator() -> Any:
             """Generator that simulates WebSocket recv with set ack."""
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             # Set ack with status (ID 3, no reconnect with state=OPEN)
             yield json.dumps(
                 {
@@ -122,8 +108,8 @@ async def test_verify_ssl_false_sets_no_cert_check(
 
         def recv_generator() -> Any:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             while True:
                 yield TimeoutError("timeout")
                 yield TimeoutError("timeout")
