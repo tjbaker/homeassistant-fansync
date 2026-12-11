@@ -20,7 +20,7 @@ maps to the expected minimum speed value in attributes.
 from typing import Any
 from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 DOMAIN = "fansync"
 

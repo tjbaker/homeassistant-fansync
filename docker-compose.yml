@@ -28,7 +28,7 @@
 services:
   homeassistant:
     container_name: ha-fansync-dev
-    image: ghcr.io/home-assistant/home-assistant:2026.12.0
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
     restart: unless-stopped
     privileged: false
     tty: true  # Enable TTY for proper log formatting and colors

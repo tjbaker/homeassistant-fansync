@@ -153,7 +153,9 @@ def create_device_info(client: Any, device_id: str) -> DeviceInfo:
     details = device_details(client, device_id)
     # Leave connections out when the MAC is unknown, rather than passing an
     # empty set.
-    connections: dict[str, set[tuple[str, str]]] = (
+    # Typed loosely because mypy checks a ** expansion against every field of
+    # DeviceInfo, a dataclass since HA 2026.12, and only one of them is a set.
+    connections: dict[str, Any] = (
         {"connections": details.connections} if details.connections else {}
     )
     return DeviceInfo(
@@ -163,9 +165,7 @@ def create_device_info(client: Any, device_id: str) -> DeviceInfo:
         name=details.name,
         sw_version=details.sw_version,
         serial_number=device_id,
-        # DeviceInfo is a TypedDict before HA 2026.12 (a dataclass from then on),
-        # and mypy cannot check ** expansion into a TypedDict.
-        **connections,  # type: ignore[typeddict-item]
+        **connections,
     )
 
 

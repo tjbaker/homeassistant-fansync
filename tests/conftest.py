@@ -24,7 +24,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 # Ensure project root is on sys.path for direct module imports in tests
 ROOT = pathlib.Path(__file__).resolve().parents[1]

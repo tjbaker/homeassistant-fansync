@@ -27,7 +27,7 @@ from unittest.mock import patch
 from homeassistant.components.fan import ATTR_DIRECTION, FanEntityFeature
 from homeassistant.const import ATTR_SUPPORTED_FEATURES
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.fansync.device_utils import cloud_no_direction_devices
 

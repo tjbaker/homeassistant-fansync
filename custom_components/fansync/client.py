@@ -86,7 +86,11 @@ class FanSyncClient:
         self._http_timeout_s = http_timeout_s
         self._ws_timeout_s = ws_timeout_s
         self._ssl_context: ssl.SSLContext | None = None
-        self._http: httpx.AsyncClient | None = None
+        # Home Assistant's shared client. Since 2026.11 that is an httpx2 client,
+        # and Home Assistant aliases the name `httpx` to httpx2 when it starts,
+        # so the two are one module at runtime and two unrelated ones to mypy.
+        # Any until the minimum version allows importing httpx2 by name.
+        self._http: Any = None
         # Using ClientConnection (concrete type) instead of ClientProtocol (abstract).
         # websockets.connect() returns ClientConnection, and mypy needs the concrete type.
         self._ws: websockets.asyncio.client.ClientConnection | None = None

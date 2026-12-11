@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, patch
 
 from _pytest.logging import LogCaptureFixture
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 
 async def test_setup_proceeds_when_first_refresh_times_out(
