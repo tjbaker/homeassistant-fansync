@@ -125,7 +125,37 @@ async def async_get_config_entry_diagnostics(
         except Exception as err:
             diagnostics["client_error"] = str(err)
 
-    return diagnostics
+    return _alias_device_ids(diagnostics, client.device_ids if client else [])
+
+
+def _alias_device_ids(data: dict[str, Any], device_ids: list[str]) -> dict[str, Any]:
+    """Replace each cloud device id with a stable alias such as ``device_1``.
+
+    Diagnostics get pasted into public issues. The id names a fan in
+    Fanimation's cloud, so it is hidden, but everything recorded about one
+    device must still read as one device: the alias is the same wherever that
+    id appears, as a key, as a value or inside a message.
+    """
+    aliases = {device_id: f"device_{n}" for n, device_id in enumerate(device_ids, start=1)}
+    if not aliases:
+        return data
+
+    def alias_text(text: str) -> str:
+        for device_id, alias in aliases.items():
+            text = text.replace(device_id, alias)
+        return text
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return alias_text(value)
+        if isinstance(value, dict):
+            return {alias_text(k) if isinstance(k, str) else k: walk(v) for k, v in value.items()}
+        if isinstance(value, list | tuple | set):
+            return [walk(item) for item in value]
+        return value
+
+    aliased: dict[str, Any] = walk(data)
+    return aliased
 
 
 def _format_exception(exc: Exception | None) -> dict[str, str] | None:

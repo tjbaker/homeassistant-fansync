@@ -20,6 +20,9 @@ updates:
     # keeps a bump from cutting a release and a changelog entry.
     commit-message:
       prefix: "build"
+    ignore:
+      # Held at the version the Home Assistant image ships; see requirements-dev.txt.
+      - dependency-name: "websockets"
     groups:
       # pytest-homeassistant pins the exact homeassistant release it was cut
       # from, so these must be bumped together in one PR.

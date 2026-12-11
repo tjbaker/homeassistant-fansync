@@ -63,6 +63,11 @@ class _LoginRejected(RuntimeError):
     """The cloud answered the WebSocket login with anything but ok."""
 
 
+def _round_ms(value: float | None) -> float | None:
+    """Round a timing for display; a microsecond-precise figure is only noise."""
+    return None if value is None else round(value, 2)
+
+
 def is_auth_refusal(err: BaseException) -> bool:
     """Whether the cloud refused the account's credentials.
 
@@ -1237,10 +1242,13 @@ class FanSyncClient:
             "command_history": list(self._command_history),
             # Connection timing (granular breakdown)
             "connection_timing": {
-                "last_http_login_ms": self._last_http_login_ms,
-                "last_ws_connect_ms": self._last_ws_connect_ms,  # WebSocket handshake only
-                "last_ws_login_wait_ms": self._last_ws_login_wait_ms,  # Login response wait
-                "last_ws_login_ms": self._last_ws_login_ms,  # Total connect + login
+                "last_http_login_ms": _round_ms(self._last_http_login_ms),
+                # WebSocket handshake only
+                "last_ws_connect_ms": _round_ms(self._last_ws_connect_ms),
+                # Login response wait
+                "last_ws_login_wait_ms": _round_ms(self._last_ws_login_wait_ms),
+                # Total connect + login, the wait for a server greeting included
+                "last_ws_login_ms": _round_ms(self._last_ws_login_ms),
                 "token_refresh_count": self._token_refresh_count,
             },
             # Token metadata (no secrets)
