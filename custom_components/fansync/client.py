@@ -22,7 +22,6 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
-from importlib.metadata import version
 from typing import Any
 
 import httpx2
@@ -32,6 +31,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.httpx_client import get_async_client
 from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
+from websockets.version import version as WEBSOCKETS_VERSION
 
 from .const import (
     API_SESSION_URL,
@@ -1193,7 +1193,7 @@ class FanSyncClient:
             # Environment info
             "environment": {
                 "python_version": sys.version.split()[0],
-                "websockets_version": version("websockets"),
+                "websockets_version": WEBSOCKETS_VERSION,
                 "httpx_version": httpx2.__version__,
             },
             # Configuration
