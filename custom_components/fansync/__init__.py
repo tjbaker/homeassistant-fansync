@@ -21,14 +21,14 @@ from typing import TypedDict
 import httpx
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
-from .client import FanSyncClient, FanSyncConfigError
+from .client import FanSyncClient
 from .const import (
     CONF_EMAIL,
     CONF_HTTP_TIMEOUT,
@@ -115,9 +115,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
     try:
         try:
             await client.async_connect()
-        except FanSyncConfigError as err:
-            _LOGGER.error("FanSync setup config error: %s", err)
-            raise ConfigEntryError(str(err)) from err
         except httpx.HTTPStatusError as err:
             status = err.response.status_code
             if status in (401, 403):

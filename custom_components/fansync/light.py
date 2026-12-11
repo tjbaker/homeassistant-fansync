@@ -61,7 +61,7 @@ async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
+) -> None:
     runtime_data = entry.runtime_data
     coordinator: FanSyncCoordinator = runtime_data["coordinator"]
     client: FanSyncClient = runtime_data["client"]

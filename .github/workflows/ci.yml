@@ -13,16 +13,17 @@
 name: CI
 
 on:
-  # Run on pushes to main (and tags), not on feature branches
+  # Run on pushes to main, not on feature branches
   push:
     branches:
       - main
-    tags:
-      - 'v*'
   # Run for PRs targeting main
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
 
 # Avoid duplicate parallel runs for the same ref/PR
 concurrency:

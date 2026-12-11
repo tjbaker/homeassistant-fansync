@@ -46,7 +46,7 @@ rules:
   
   dependency-transparency:
     status: done
-    comment: manifest.json specifies httpx and websockets>=12.0
+    comment: manifest.json specifies websockets>=13.0; httpx ships with Home Assistant core
   
   docs-actions:
     status: exempt
