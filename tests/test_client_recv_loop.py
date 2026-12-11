@@ -20,17 +20,7 @@ import json
 from unittest.mock import patch, AsyncMock
 
 from homeassistant.core import HomeAssistant
-from tests.helpers import mock_http_client
-
-
-def _login_ok() -> str:
-    return json.dumps({"status": "ok", "response": "login", "id": 1})
-
-
-def _lst_device_ok(device_id: str = "id") -> str:
-    return json.dumps(
-        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
-    )
+from tests.helpers import login_ok, lst_device_ok, mock_http_client
 
 
 def _push_status(status: dict[str, int]) -> str:
@@ -61,8 +51,8 @@ async def test_client_push_loop_invokes_callback(hass: HomeAssistant) -> None:
         # Return login, device list, then a push event
         def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
-            yield _login_ok()
-            yield _lst_device_ok("dev")
+            yield login_ok()
+            yield lst_device_ok("dev")
             yield _push_status({"H00": 1, "H02": 44, "H06": 0, "H01": 0})
             while True:
                 yield TimeoutError("timeout")

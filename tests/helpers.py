@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock
 
 import httpx
@@ -37,3 +38,22 @@ def mock_http_client(token: str = "t") -> MagicMock:
     client = MagicMock(spec=httpx.AsyncClient)
     client.post.return_value = response
     return client
+
+
+def login_ok() -> str:
+    """The cloud's answer to a WebSocket login."""
+    return json.dumps({"status": "ok", "response": "login", "id": 1})
+
+
+def lst_device_ok(device_id: str = "id") -> str:
+    """The cloud's device list, with one device."""
+    return json.dumps(
+        {"status": "ok", "response": "lst_device", "data": [{"device": device_id}], "id": 2}
+    )
+
+
+def get_ok(status: dict[str, int] | None = None) -> str:
+    """The cloud's answer to a get; a running fan at 42 unless a status is given."""
+    if status is None:
+        status = {"H00": 1, "H02": 42}
+    return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
