@@ -123,7 +123,7 @@ ConfigEntry → __init__.py → FanSyncClient (WebSocket)
   - **Guard lapses unconfirmed**: a timer restores the device-reported baseline and publishes it.
   - **The write itself fails** (a timeout waiting for the cloud's acknowledgement included): this is the only early revert. The written registers go back to the device-reported baseline in the cache as it is then, never a snapshot from before the write, which would discard pushes that arrived while it waited. The action raises a translated `HomeAssistantError` (`write_failed`, `write_timeout`).
 - **Acknowledged power writes are kept**: a `set` is answered twice with the same id, by the cloud and then by the device. `client.last_device_ack()` holds the device's answer.
-  - **When it applies**: a write of only power registers (`H00`, `H0B`, `H09`) lapses unconfirmed and the device answered `ok`. `coordinator.assume_applied()` then takes the written value as the device's state, and cloud reads that still return the old value are corrected until the device reports that register or it is written again.
+  - **When it applies**: a write of only power registers (`H00`, `H0B`) lapses unconfirmed and the device answered `ok`. `coordinator.assume_applied()` then takes the written value as the device's state, and cloud reads that still return the old value are corrected until the device reports that register or it is written again.
   - **Late answer**: if the device's answer has not arrived when the guard lapses, the entity waits `DEVICE_ACK_GRACE_SEC` once.
   - **Never for speed, brightness or color**: an unreported write of those usually means the device kept its value.
   - **Writing the value already assumed keeps the assumption** (`clear_assumed_for_write`). Dropping it there made a second "off" show the fan on.
@@ -147,7 +147,7 @@ Read this before changing anything an entity writes. These rules were learned fr
 
 **Registers**: `H00` power, `H01` preset (0 normal, 1 fresh air), `H02` speed (1 to 100), `H06` direction (0 forward, 1 reverse), `H0B` light power, `H0C` light brightness (1 to 100), `H04` light color temperature in Kelvin (shared by both lights), `H09` up light power and `H0A` up light brightness (1 to 100) on dual-light receivers (LD5), `H0D` the app's Home Away mode. `H0E` is the fault register: the Error sensor decodes it with the 20 codes (250 to 269) from Fanimation's information model, reads 0 as no fault, and has not yet been seen reporting a fault on hardware. `H05` is undecoded.
 
-The up light registers (`H09`, `H0A`) come from Fanimation's information model and have only been checked through Home Assistant on a TorchAire64-FD6R1LD5: both lights switch and the up light takes brightness. Whether the fan reports `H09` writes is not measured.
+The up light registers (`H09`, `H0A`) come from Fanimation's information model and have only been checked through Home Assistant on a TorchAire64-FD6R1LD5: both lights switch and the up light takes brightness. `make probe ARGS='--up-light'` on that fan (firmware 3.3.6, 2026-12-11) showed every `H09` write reported within 2.5 s, so `H09` is not an assumable key.
 
 **Home Away (`H0D`)**, measured on the Kute60 only: turning it on stops the fan (`H0D` 1 and `H00` 0 arrive in one report), turning it off leaves the fan stopped, and a power-on write clears it. The fan reports every one of those. The switch writes `{"H0D": x}` alone and is created only for devices whose status contains the register. What the mode does to a real light is not known.
 
