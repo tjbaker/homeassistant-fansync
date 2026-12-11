@@ -19,7 +19,7 @@ from custom_components.fansync.const import (
 )
 
 
-def test_clamp_percentage_bounds():
+def test_clamp_percentage_bounds() -> None:
     # FanSync minimum is 1%
     assert clamp_percentage(-5) == 1
     assert clamp_percentage(0) == 1
@@ -27,7 +27,7 @@ def test_clamp_percentage_bounds():
     assert clamp_percentage(150) == 100
 
 
-def test_brightness_pct_roundtrip_edges():
+def test_brightness_pct_roundtrip_edges() -> None:
     # 0 brightness maps to minimum 1% for FanSync
     assert ha_brightness_to_pct(0) == 1
     assert ha_brightness_to_pct(255) == 100

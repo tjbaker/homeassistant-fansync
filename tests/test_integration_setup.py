@@ -12,8 +12,9 @@
 
 from __future__ import annotations
 
-from tests.fakes import FakeFanSyncClient
 from collections.abc import Callable
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import httpx
@@ -30,7 +31,7 @@ class ClientWithCallback(FakeFanSyncClient):
         super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "setup-device"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
         self.connected = False
         self.disconnected = False
 
@@ -110,7 +111,7 @@ async def test_setup_registers_callback_and_unload_disconnects(hass: HomeAssista
     assert client._cb is not None
 
     # Trigger push status
-    client._cb(client.device_id, {"H00": 1, "H02": 55, "H06": 0, "H01": 0})  # type: ignore[misc]
+    client._cb(client.device_id, {"H00": 1, "H02": 55, "H06": 0, "H01": 0})
     await hass.async_block_till_done()
     state = hass.states.get("fan.fansync_fan")
     assert state.attributes.get("percentage") == 55

@@ -16,13 +16,17 @@ Covers mapping when brightness=0 and general expectations for HA state around
 the lower bounds used by the integration.
 """
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 DOMAIN = "fansync"
 
 
-async def setup_entry(hass: HomeAssistant, patch_client, entry_id="test6"):
+async def setup_entry(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient, entry_id: Any = "test6"
+) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="FanSync",
@@ -34,7 +38,7 @@ async def setup_entry(hass: HomeAssistant, patch_client, entry_id="test6"):
     await hass.async_block_till_done()
 
 
-async def test_brightness_mapping(hass: HomeAssistant, patch_client):
+async def test_brightness_mapping(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Map mid brightness to ~50%, allowing off-by-one rounding."""
     await setup_entry(hass, patch_client)
 
@@ -44,10 +48,10 @@ async def test_brightness_mapping(hass: HomeAssistant, patch_client):
     )
     await hass.async_block_till_done()
     state = hass.states.get("light.fansync_light")
-    assert state.attributes.get("brightness") in (127, 128)
+    assert state.attributes["brightness"] in (127, 128)
 
 
-async def test_brightness_bounds(hass: HomeAssistant, patch_client):
+async def test_brightness_bounds(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Brightness 0 behavior and resulting HA state near lower bounds."""
     await setup_entry(hass, patch_client, entry_id="test7")
 

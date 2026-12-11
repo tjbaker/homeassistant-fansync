@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import asyncio
@@ -42,7 +44,7 @@ def _lst_device_ok(device_id: str) -> str:
 
 
 async def test_connection_retry_exhaustion_logs_error(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that retry exhaustion logs an ERROR message."""
     caplog.set_level("DEBUG")
@@ -77,7 +79,7 @@ async def test_connection_retry_exhaustion_logs_error(
 
 
 async def test_device_list_failure_logs_error(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that device list fetch failure logs an ERROR."""
     caplog.set_level("ERROR")
@@ -97,7 +99,7 @@ async def test_device_list_failure_logs_error(
         http.post.return_value.raise_for_status.return_value = None
 
         # Login succeeds but device list times out
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             raise TimeoutError("Device list timeout")
@@ -116,7 +118,7 @@ async def test_device_list_failure_logs_error(
 
 
 async def test_json_parse_failure_logs_debug(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test that JSON parse failures are logged at DEBUG level."""
     caplog.set_level("DEBUG")
@@ -136,7 +138,7 @@ async def test_json_parse_failure_logs_debug(
         http.post.return_value.raise_for_status.return_value = None
 
         # Login succeeds, then send invalid JSON
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("dev")
@@ -162,7 +164,7 @@ async def test_json_parse_failure_logs_debug(
 
 
 async def test_device_list_timeout_logging(
-    hass: HomeAssistant, mock_websocket, caplog: pytest.LogCaptureFixture
+    hass: HomeAssistant, mock_websocket: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Test device list timeout is logged at ERROR and DEBUG levels."""
     caplog.set_level("DEBUG")
@@ -182,7 +184,7 @@ async def test_device_list_timeout_logging(
         http.post.return_value.raise_for_status.return_value = None
 
         # Login succeeds but device list times out
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             raise TimeoutError("Device list timeout")

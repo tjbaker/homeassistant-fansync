@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -37,11 +39,11 @@ def _get_resp(status: dict[str, int], *, id_val: int) -> str:
     return json.dumps({"status": "ok", "response": "get", "id": id_val, "data": {"status": status}})
 
 
-async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket) -> None:
+async def test_get_matches_by_request_id(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test that async_get_status correctly matches responses by request ID."""
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides responses with matching and mismatched IDs."""
         # Initial connection
         yield TimeoutError()  # no server greeting

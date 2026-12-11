@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+import pytest
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -21,26 +23,26 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.fansync.const import DOMAIN
 
 
-def _make_client(status: dict[str, object], device_id: str):
+def _make_client(status: dict[str, object], device_id: str) -> Any:
     class _Client(FakeFanSyncClient):
-        def __init__(self, s: dict[str, object], did: str):
+        def __init__(self, s: dict[str, object], did: str) -> None:
             super().__init__()
             self.status = s
             self.device_id = did
 
-        async def async_connect(self):
+        async def async_connect(self) -> None:
             return None
 
-        async def async_disconnect(self):
+        async def async_disconnect(self) -> None:
             return None
 
-        async def async_get_status(self, device_id: str | None = None):
+        async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
             return self.status
 
     return _Client(status, device_id)
 
 
-async def test_light_not_created_when_no_light_keys(hass: HomeAssistant):
+async def test_light_not_created_when_no_light_keys(hass: HomeAssistant) -> None:
     """Do not create light entity if device exposes no light fields."""
     client = _make_client({"H00": 1, "H02": 41, "H06": 0, "H01": 0}, "no-light-device")
 
@@ -66,7 +68,9 @@ async def test_light_not_created_when_no_light_keys(hass: HomeAssistant):
     assert hass.states.get("light.fansync_light") is None
 
 
-async def test_platforms_stored_and_forwarded_without_light(hass: HomeAssistant, monkeypatch):
+async def test_platforms_stored_and_forwarded_without_light(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """All platforms load; the light platform simply creates no entity without light keys."""
 
     client = _make_client({"H00": 1, "H02": 41, "H06": 0, "H01": 0}, "dev-no-light")
@@ -81,7 +85,7 @@ async def test_platforms_stored_and_forwarded_without_light(hass: HomeAssistant,
     calls: list[list[str]] = []
     orig = hass.config_entries.async_forward_entry_setups
 
-    async def _spy_forward(e, platforms: list[str]):
+    async def _spy_forward(e: Any, platforms: list[str]) -> Any:
         calls.append(platforms)
         return await orig(e, platforms)
 
@@ -100,7 +104,9 @@ async def test_platforms_stored_and_forwarded_without_light(hass: HomeAssistant,
     assert calls and calls[-1] == ["fan", "light", "sensor", "switch"]
 
 
-async def test_platforms_stored_and_forwarded_with_light(hass: HomeAssistant, monkeypatch):
+async def test_platforms_stored_and_forwarded_with_light(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Platforms should include light when light keys present."""
 
     client = _make_client(
@@ -118,7 +124,7 @@ async def test_platforms_stored_and_forwarded_with_light(hass: HomeAssistant, mo
     calls: list[list[str]] = []
     orig = hass.config_entries.async_forward_entry_setups
 
-    async def _spy_forward(e, platforms: list[str]):
+    async def _spy_forward(e: Any, platforms: list[str]) -> Any:
         calls.append(platforms)
         return await orig(e, platforms)
 
@@ -137,14 +143,16 @@ async def test_platforms_stored_and_forwarded_with_light(hass: HomeAssistant, mo
     assert calls and calls[-1] == ["fan", "light", "sensor", "switch"]
 
 
-async def test_platforms_fallback_when_first_refresh_deferred(hass: HomeAssistant, monkeypatch):
+async def test_platforms_fallback_when_first_refresh_deferred(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """When first refresh defers, platforms should fall back to all PLATFORMS."""
 
     client = _make_client({"H00": 1, "H02": 41}, "dev")
 
     # Fake coordinator that simulates first refresh timeout and no data yet
     class _FakeCoordinator:
-        def __init__(self, hass, c, config_entry):
+        def __init__(self, hass: HomeAssistant, c: Any, config_entry: Any) -> None:
             self.hass = hass
             self.client = c
             self.config_entry = config_entry
@@ -157,7 +165,7 @@ async def test_platforms_fallback_when_first_refresh_deferred(hass: HomeAssistan
         async def async_load_assumed(self) -> None:
             """Stub for restoring assumed states (nothing stored in this test)."""
 
-        async def async_config_entry_first_refresh(self):
+        async def async_config_entry_first_refresh(self) -> None:
             raise TimeoutError()
 
     entry = MockConfigEntry(
@@ -171,7 +179,7 @@ async def test_platforms_fallback_when_first_refresh_deferred(hass: HomeAssistan
     calls: list[list[str]] = []
     orig = hass.config_entries.async_forward_entry_setups
 
-    async def _spy_forward(e, platforms: list[str]):
+    async def _spy_forward(e: Any, platforms: list[str]) -> Any:
         calls.append(platforms)
         return await orig(e, platforms)
 

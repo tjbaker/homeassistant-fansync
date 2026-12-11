@@ -28,6 +28,9 @@ Probed live on a Kute60-FD6R1L5:
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import pytest
@@ -38,7 +41,7 @@ DOMAIN = "fansync"
 
 
 @pytest.fixture
-def fast_confirm():
+def fast_confirm() -> Generator[Any]:
     with (
         patch("custom_components.fansync.entity.CONFIRM_INITIAL_DELAY_SEC", 0),
         patch("custom_components.fansync.entity.CONFIRM_RETRY_DELAY_SEC", 0),
@@ -46,12 +49,12 @@ def fast_confirm():
         yield
 
 
-async def _setup(hass: HomeAssistant, mock_client, unique_id: str) -> list[dict]:
+async def _setup(hass: HomeAssistant, mock_client: FakeFanSyncClient, unique_id: str) -> list[dict]:
     """Set up the entry and return a list that captures every set payload."""
     writes: list[dict] = []
     original = mock_client.async_set
 
-    async def _capture(data, *, device_id=None):
+    async def _capture(data: dict[str, int], *, device_id: str | None = None) -> None:
         writes.append(dict(data))
         await original(data, device_id=device_id)
 
@@ -68,7 +71,7 @@ async def _setup(hass: HomeAssistant, mock_client, unique_id: str) -> list[dict]
     return writes
 
 
-async def _svc(hass: HomeAssistant, service: str, **data) -> None:
+async def _svc(hass: HomeAssistant, service: str, **data: Any) -> None:
     await hass.services.async_call(
         "fan", service, {"entity_id": "fan.fansync_fan", **data}, blocking=True
     )
@@ -76,7 +79,10 @@ async def _svc(hass: HomeAssistant, service: str, **data) -> None:
 
 
 async def test_speed_change_on_running_normal_fan_writes_speed_only(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 50, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = await _setup(hass, mock_client, "min-speed-only")
@@ -89,7 +95,10 @@ async def test_speed_change_on_running_normal_fan_writes_speed_only(
 
 
 async def test_speed_change_on_off_fan_also_writes_power(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 0, "H02": 50, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = await _setup(hass, mock_client, "min-speed-power")
@@ -101,7 +110,10 @@ async def test_speed_change_on_off_fan_also_writes_power(
 
 
 async def test_speed_change_in_fresh_air_also_clears_preset(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 50, "H06": 0, "H01": 1, "H0B": 0, "H0C": 0}
     writes = await _setup(hass, mock_client, "min-speed-preset")
@@ -113,7 +125,10 @@ async def test_speed_change_in_fresh_air_also_clears_preset(
 
 
 async def test_turn_on_writes_power_only_when_needed(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 50, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = await _setup(hass, mock_client, "min-turn-on")
@@ -129,14 +144,17 @@ async def test_turn_on_writes_power_only_when_needed(
 
     # off with a percentage: speed and power
     mock_client.status["H00"] = 0
-    mock_client._status_callback("test-device", {"H00": 0})
+    mock_client.push_status("test-device", {"H00": 0})
     await hass.async_block_till_done()
     await _svc(hass, "turn_on", percentage=65)
     assert writes[-1] == {"H02": 65, "H00": 1}
 
 
 async def test_direction_and_preset_write_power_only_when_off(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 50, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = await _setup(hass, mock_client, "min-dir-preset")
@@ -147,14 +165,17 @@ async def test_direction_and_preset_write_power_only_when_off(
     assert writes[-1] == {"H01": 1, "H02": 50}
 
     mock_client.status["H00"] = 0
-    mock_client._status_callback("test-device", {"H00": 0})
+    mock_client.push_status("test-device", {"H00": 0})
     await hass.async_block_till_done()
     await _svc(hass, "set_direction", direction="forward")
     assert writes[-1] == {"H06": 0, "H00": 1, "H02": 50}
 
 
 async def test_turn_off_writes_power_alone(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     mock_client.status = {"H00": 1, "H02": 65, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
     writes = await _setup(hass, mock_client, "min-turn-off")
@@ -168,13 +189,16 @@ async def test_turn_off_writes_power_alone(
 
 
 async def test_turn_off_stays_off_on_a_fan_that_starts_on_any_speed_write(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     """Issue #249: on a SpitfireV2 a speed write turns the fan on, so an off
     bundled with the current speed switched it off and straight back on."""
     mock_client.status = {"H00": 1, "H02": 65, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
 
-    async def _spitfire_set(data, *, device_id=None):
+    async def _spitfire_set(data: dict[str, int], *, device_id: str | None = None) -> None:
         mock_client.status.update(data)
         if "H02" in data:
             mock_client.status["H00"] = 1  # any speed write starts this fan
@@ -194,7 +218,7 @@ async def test_turn_off_stays_off_on_a_fan_that_starts_on_any_speed_write(
     assert hass.states.get("fan.fansync_fan").state == "on"
 
 
-async def _light(hass: HomeAssistant, service: str, **data) -> None:
+async def _light(hass: HomeAssistant, service: str, **data: Any) -> None:
     await hass.services.async_call(
         "light", service, {"entity_id": "light.fansync_light", **data}, blocking=True
     )
@@ -202,7 +226,10 @@ async def _light(hass: HomeAssistant, service: str, **data) -> None:
 
 
 async def test_light_writes_power_only_when_needed(
-    hass: HomeAssistant, mock_client, patch_client, fast_confirm
+    hass: HomeAssistant,
+    mock_client: FakeFanSyncClient,
+    patch_client: FakeFanSyncClient,
+    fast_confirm: None,
 ) -> None:
     # tunable light (H04 on a known preset) so color temperature is writable
     mock_client.status = {"H00": 1, "H02": 50, "H06": 0, "H01": 0, "H0B": 1, "H0C": 50, "H04": 4000}
@@ -222,7 +249,7 @@ async def test_light_writes_power_only_when_needed(
 
     # off: brightness plus power
     mock_client.status["H0B"] = 0
-    mock_client._status_callback("test-device", {"H0B": 0})
+    mock_client.push_status("test-device", {"H0B": 0})
     await hass.async_block_till_done()
     await _light(hass, "turn_on", brightness=128)
     assert writes[-1] == {"H0C": 50, "H0B": 1}

@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 import time
 from unittest.mock import patch
@@ -23,29 +25,29 @@ from custom_components.fansync.const import OPTIMISTIC_GUARD_SEC, pct_to_ha_brig
 
 
 class SnapbackClient(FakeFanSyncClient):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         # Provide both fan and light keys in status for initial entity creation
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 20}
         self.device_ids = ["dev"]
         self.device_id = "dev"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id=None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data, *, device_id=None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         # Do not call callback here to simulate slow/absent confirm from backend
         # Status remains whatever the coordinator applied optimistically
         self.status.update(data)
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 
@@ -62,15 +64,21 @@ async def setup(hass: HomeAssistant, client: SnapbackClient) -> None:
         await hass.async_block_till_done()
 
 
-def make_fake_monotonic(base: float):
-    def _fake():
-        return _fake.t
+class _FakeMonotonic:
+    """A clock the test moves by assigning ``t``."""
 
-    _fake.t = base  # type: ignore[attr-defined]
-    return _fake
+    def __init__(self, base: float) -> None:
+        self.t = base
+
+    def __call__(self) -> float:
+        return self.t
 
 
-async def test_fan_snapback_after_guard_expiry(hass: HomeAssistant):
+def make_fake_monotonic(base: float) -> _FakeMonotonic:
+    return _FakeMonotonic(base)
+
+
+async def test_fan_snapback_after_guard_expiry(hass: HomeAssistant) -> None:
     client = SnapbackClient()
     await setup(hass, client)
 
@@ -93,7 +101,7 @@ async def test_fan_snapback_after_guard_expiry(hass: HomeAssistant):
         assert state.attributes.get("percentage") == 55
 
         # Advance time beyond guard window, then push old backend state (20%)
-        fake_monotonic.t = base + OPTIMISTIC_GUARD_SEC + 1.0  # type: ignore[attr-defined]
+        fake_monotonic.t = base + OPTIMISTIC_GUARD_SEC + 1.0
         if client._cb:
             client._cb(client.device_id, {"H00": 1, "H02": 20, "H06": 0, "H01": 0})
         await hass.async_block_till_done()
@@ -103,7 +111,7 @@ async def test_fan_snapback_after_guard_expiry(hass: HomeAssistant):
         assert state.attributes.get("percentage") == 20
 
 
-async def test_light_snapback_after_guard_expiry(hass: HomeAssistant):
+async def test_light_snapback_after_guard_expiry(hass: HomeAssistant) -> None:
     client = SnapbackClient()
     await setup(hass, client)
 
@@ -127,7 +135,7 @@ async def test_light_snapback_after_guard_expiry(hass: HomeAssistant):
         assert state.attributes.get("brightness") is not None
 
         # Advance beyond guard window and push old brightness (20%)
-        fake_monotonic.t = base + OPTIMISTIC_GUARD_SEC + 1.0  # type: ignore[attr-defined]
+        fake_monotonic.t = base + OPTIMISTIC_GUARD_SEC + 1.0
         if client._cb:
             client._cb(client.device_id, {"H0B": 1, "H0C": 20})
         await hass.async_block_till_done()

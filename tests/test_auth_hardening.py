@@ -78,7 +78,7 @@ async def test_concurrent_reconnects_run_once(hass: HomeAssistant) -> None:
         await asyncio.sleep(0)  # let the other coroutine reach the lock
         client._ws = open_ws
 
-    client._reconnect = fake_reconnect  # type: ignore[method-assign]
+    client._reconnect = fake_reconnect
 
     await asyncio.gather(client._ensure_ws_connected(), client._ensure_ws_connected())
 
@@ -100,7 +100,7 @@ async def test_get_status_rejects_malformed_response(hass: HomeAssistant, payloa
     """A malformed/offline get-response raises a clean error, never KeyError."""
     client = FanSyncClient(hass, "e@x.com", "p")
     client._device_id = "dev1"
-    client._send_request = AsyncMock(return_value=(payload, 5))  # type: ignore[method-assign]
+    client._send_request = AsyncMock(return_value=(payload, 5))
 
     with pytest.raises(RuntimeError, match="Unexpected get response"):
         await client.async_get_status("dev1")
@@ -112,13 +112,13 @@ async def test_get_status_returns_status_on_valid_response(hass: HomeAssistant) 
     client = FanSyncClient(hass, "e@x.com", "p")
     client._device_id = "dev1"
     good = {"status": "ok", "id": 5, "data": {"status": {"H00": 1, "H02": 40}}}
-    client._send_request = AsyncMock(return_value=(good, 5))  # type: ignore[method-assign]
+    client._send_request = AsyncMock(return_value=(good, 5))
 
     assert await client.async_get_status("dev1") == {"H00": 1, "H02": 40}
 
 
 async def test_config_flow_normalizes_email_unique_id(
-    hass: HomeAssistant, ensure_fansync_importable
+    hass: HomeAssistant, ensure_fansync_importable: None
 ) -> None:
     """Mixed-case/whitespace emails collapse to one normalized unique_id."""
     with (

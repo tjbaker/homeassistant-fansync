@@ -16,6 +16,8 @@ Verifies that the HTTP client is instantiated with the expected verify flag
 when the integration is configured with verify_ssl=True.
 """
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -27,7 +29,7 @@ from custom_components.fansync.client import FanSyncClient
 from tests.helpers import mock_http_client
 
 
-async def test_client_ssl_flag(hass: HomeAssistant, mock_websocket):
+async def test_client_ssl_flag(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Ensure FanSyncClient builds HTTPX client with verify=True when configured."""
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
@@ -44,7 +46,7 @@ async def test_client_ssl_flag(hass: HomeAssistant, mock_websocket):
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield '{"status":"ok","response":"login","id":1}'
             yield '{"status":"ok","response":"lst_device","data":[{"device":"id"}],"id":2}'

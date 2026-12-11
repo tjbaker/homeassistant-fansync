@@ -17,13 +17,17 @@ setting preset modes, clamping percentage to minimum, and ensuring turn_off
 maps to the expected minimum speed value in attributes.
 """
 
+from typing import Any
+from tests.fakes import FakeFanSyncClient
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 DOMAIN = "fansync"
 
 
-async def setup_entry(hass: HomeAssistant, patch_client, entry_id="test3"):
+async def setup_entry(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient, entry_id: Any = "test3"
+) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="FanSync",
@@ -37,7 +41,9 @@ async def setup_entry(hass: HomeAssistant, patch_client, entry_id="test3"):
     await hass.async_block_till_done()
 
 
-async def test_set_direction_and_preset(hass: HomeAssistant, patch_client):
+async def test_set_direction_and_preset(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient
+) -> None:
     """Reverse direction and set a preset mode, verifying attributes."""
     await setup_entry(hass, patch_client)
 
@@ -64,7 +70,7 @@ async def test_set_direction_and_preset(hass: HomeAssistant, patch_client):
     assert state.attributes.get("preset_mode") == "fresh_air"
 
 
-async def test_percentage_bounds(hass: HomeAssistant, patch_client):
+async def test_percentage_bounds(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Clamp lower bound to 1% and accept 100% as valid max."""
     await setup_entry(hass, patch_client, entry_id="test4")
 
@@ -85,7 +91,9 @@ async def test_percentage_bounds(hass: HomeAssistant, patch_client):
     assert state.attributes.get("percentage") == 100
 
 
-async def test_percentage_exits_fresh_air(hass: HomeAssistant, patch_client):
+async def test_percentage_exits_fresh_air(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient
+) -> None:
     """Changing percentage exits fresh-air preset and sets preset to normal."""
     await setup_entry(hass, patch_client, entry_id="test6")
 
@@ -113,7 +121,9 @@ async def test_percentage_exits_fresh_air(hass: HomeAssistant, patch_client):
     assert state.attributes.get("preset_mode") == "normal"
 
 
-async def test_turn_off_preserves_speed(hass: HomeAssistant, patch_client):
+async def test_turn_off_preserves_speed(
+    hass: HomeAssistant, patch_client: FakeFanSyncClient
+) -> None:
     """Turning off preserves last percentage speed while state reads off."""
     await setup_entry(hass, patch_client, entry_id="test5")
     # Capture current speed

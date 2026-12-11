@@ -109,7 +109,11 @@ async def test_reauth_flow_invalid_credentials(hass: HomeAssistant) -> None:
         mock_response = AsyncMock()
         mock_response.status_code = 401
         mock_client.async_connect = AsyncMock(
-            side_effect=httpx.HTTPStatusError("Auth failed", request=None, response=mock_response)
+            side_effect=httpx.HTTPStatusError(
+                "Auth failed",
+                request=httpx.Request("POST", "https://example.invalid"),
+                response=mock_response,
+            )
         )
         mock_client.async_disconnect = AsyncMock()
 

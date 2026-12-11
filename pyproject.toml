@@ -37,6 +37,13 @@ explicit_package_bases = true
 check_untyped_defs = true
 disallow_untyped_defs = true
 
+[[tool.mypy.overrides]]
+# Tests are annotated and checked, with two idioms allowed: reading a state
+# that could in theory be None (the test fails on AttributeError if it is),
+# and replacing a method with a mock.
+module = "tests.*"
+disable_error_code = ["union-attr", "method-assign"]
+
 [tool.commitizen]
 name = "cz_conventional_commits"
 version = "0.0.0"

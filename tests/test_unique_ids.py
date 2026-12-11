@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -21,26 +22,26 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 class UIDClient(FakeFanSyncClient):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.device_ids = ["alpha", "beta"]
         self.device_id = "alpha"
         self.status = {"H00": 1, "H02": 10, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status.update(data)
 
 
-async def test_unique_ids_and_device_info(hass: HomeAssistant):
+async def test_unique_ids_and_device_info(hass: HomeAssistant) -> None:
     client = UIDClient()
     entry = MockConfigEntry(
         domain="fansync",

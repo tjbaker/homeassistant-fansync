@@ -41,7 +41,8 @@ class FakeFanSyncClient:
             "H0B": 0,
             "H0C": 0,
         }
-        self.device_id: str | None = "test-device"
+        # The real client has no id before it connects; a fake always has one.
+        self.device_id: str = "test-device"
         self._device_ids: list[str] | None = None
         self.profile: dict[str, Any] = {}
         self.metadata: dict[str, dict[str, Any]] = {}
@@ -50,6 +51,9 @@ class FakeFanSyncClient:
         # the second acknowledgement comes in.
         self.device_acks: dict[str, str] = {}
         self.last_push_monotonic: float | None = None
+        # What the physical fan is doing, for doubles of a fan that applies a
+        # write without reporting it. Nothing in the integration reads this.
+        self.fan_is_on = True
         self.metrics = ConnectionMetrics()
         self._status_callback: Callable[[str, dict[str, Any]], None] | None = None
 
@@ -89,6 +93,11 @@ class FakeFanSyncClient:
 
     def set_status_callback(self, callback: Callable[[str, dict[str, Any]], None]) -> None:
         self._status_callback = callback
+
+    def push_status(self, device_id: str, status: dict[str, Any]) -> None:
+        """Deliver a push the way the real client's receive loop does."""
+        assert self._status_callback is not None, "the integration has not registered yet"
+        self._status_callback(device_id, status)
 
     def ws_timeout_seconds(self) -> int:
         return int(DEFAULT_WS_TIMEOUT_SECS)

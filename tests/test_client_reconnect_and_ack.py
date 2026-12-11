@@ -40,7 +40,9 @@ def _get_ok(status: dict[str, int]) -> str:
     return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
 
 
-async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websocket) -> None:
+async def test_set_uses_ack_status_when_present(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that set commands complete without error when ack is present.
 
     Note: With async recv_loop architecture, the ack is processed
@@ -99,7 +101,9 @@ async def test_set_uses_ack_status_when_present(hass: HomeAssistant, mock_websoc
     assert seen and seen[-1].get("H00") == 0
 
 
-async def test_verify_ssl_false_sets_no_cert_check(hass: HomeAssistant, mock_websocket) -> None:
+async def test_verify_ssl_false_sets_no_cert_check(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     c = FanSyncClient(hass, "e", "p", verify_ssl=False)
 
     with (

@@ -22,6 +22,8 @@ See: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.Mock.sid
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import asyncio
@@ -46,7 +48,9 @@ def _lst_device_ok(device_id: str = "id") -> str:
 
 
 @pytest.mark.asyncio
-async def test_disconnect_ws_close_exception(hass: HomeAssistant, mock_websocket) -> None:
+async def test_disconnect_ws_close_exception(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that WebSocket close exceptions are handled gracefully during disconnect."""
     client = FanSyncClient(hass, "e", "p")
 
@@ -64,7 +68,7 @@ async def test_disconnect_ws_close_exception(hass: HomeAssistant, mock_websocket
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -90,7 +94,9 @@ async def test_disconnect_ws_close_exception(hass: HomeAssistant, mock_websocket
 
 
 @pytest.mark.asyncio
-async def test_disconnect_releases_shared_http_client(hass: HomeAssistant, mock_websocket) -> None:
+async def test_disconnect_releases_shared_http_client(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Disconnect drops Home Assistant's shared HTTP client without closing it."""
     client = FanSyncClient(hass, "e", "p")
 
@@ -108,7 +114,7 @@ async def test_disconnect_releases_shared_http_client(hass: HomeAssistant, mock_
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -130,7 +136,9 @@ async def test_disconnect_releases_shared_http_client(hass: HomeAssistant, mock_
 
 
 @pytest.mark.asyncio
-async def test_disconnect_both_close_exceptions(hass: HomeAssistant, mock_websocket) -> None:
+async def test_disconnect_both_close_exceptions(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """A WebSocket close error does not stop the rest of disconnect."""
     client = FanSyncClient(hass, "e", "p")
 
@@ -148,7 +156,7 @@ async def test_disconnect_both_close_exceptions(hass: HomeAssistant, mock_websoc
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -174,7 +182,7 @@ async def test_disconnect_both_close_exceptions(hass: HomeAssistant, mock_websoc
 
 
 @pytest.mark.asyncio
-async def test_disconnect_recv_task_cancel(hass: HomeAssistant, mock_websocket) -> None:
+async def test_disconnect_recv_task_cancel(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test that recv task is properly cancelled during disconnect."""
     client = FanSyncClient(hass, "e", "p")
 
@@ -192,7 +200,7 @@ async def test_disconnect_recv_task_cancel(hass: HomeAssistant, mock_websocket) 
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")

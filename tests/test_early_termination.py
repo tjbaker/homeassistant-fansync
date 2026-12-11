@@ -25,6 +25,9 @@ TODO: Consider adding integration-style tests that measure actual timing if need
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 import httpx
 from unittest.mock import MagicMock
 import asyncio
@@ -41,18 +44,15 @@ from custom_components.fansync.fan import FanSyncFan
 from custom_components.fansync.light import FanSyncLight
 from tests.helpers import mock_http_client
 
-if TYPE_CHECKING:
-    from tests.conftest import MockWebsocket
-
 
 @pytest.mark.skip(reason="Complex timing test - covered by integration tests")
 async def test_fan_early_termination_via_push(
-    hass: HomeAssistant, mock_websocket: MockWebsocket, mock_config_entry
+    hass: HomeAssistant, mock_websocket: MagicMock, mock_config_entry: MockConfigEntry
 ) -> None:
     """Test that fan confirmation polling terminates early when push update confirms."""
 
     # Simulate connection with one device
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         # Login
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
@@ -142,12 +142,12 @@ async def test_fan_early_termination_via_push(
 
 @pytest.mark.skip(reason="Complex timing test - covered by integration tests")
 async def test_light_early_termination_via_push(
-    hass: HomeAssistant, mock_websocket: MockWebsocket, mock_config_entry
+    hass: HomeAssistant, mock_websocket: MagicMock, mock_config_entry: MockConfigEntry
 ) -> None:
     """Test that light confirmation polling terminates early when push update confirms."""
 
     # Simulate connection with one device
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         # Login
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
@@ -229,12 +229,12 @@ async def test_light_early_termination_via_push(
 
 @pytest.mark.skip(reason="Complex timing test - covered by integration tests")
 async def test_fan_fallback_polling_without_push(
-    hass: HomeAssistant, mock_websocket: MockWebsocket, mock_config_entry
+    hass: HomeAssistant, mock_websocket: MagicMock, mock_config_entry: MockConfigEntry
 ) -> None:
     """Test that fan still polls if push update doesn't arrive."""
 
     # Simulate connection with one device
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         # Login
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})
@@ -331,12 +331,12 @@ async def test_fan_fallback_polling_without_push(
 
 @pytest.mark.skip(reason="Complex timing test - covered by integration tests")
 async def test_confirmed_by_push_flag_reset(
-    hass: HomeAssistant, mock_websocket: MockWebsocket, mock_config_entry
+    hass: HomeAssistant, mock_websocket: MagicMock, mock_config_entry: MockConfigEntry
 ) -> None:
     """Test that _confirmed_by_push flag is reset for each new command."""
 
     # Simulate connection with one device
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         # Login
         yield TimeoutError()  # no server greeting
         yield json.dumps({"response": "login", "status": "ok", "id": 1})

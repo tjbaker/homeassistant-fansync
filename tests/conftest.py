@@ -56,7 +56,7 @@ def mock_config_entry() -> MockConfigEntry:
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> Generator[Any]:
     yield
 
 
@@ -82,7 +82,7 @@ def mock_client() -> FakeFanSyncClient:
 
 
 @pytest.fixture
-def patch_client(mock_client):
+def patch_client(mock_client: FakeFanSyncClient) -> Generator[Any]:
     instance = mock_client
     # Patch where the class is referenced in platform modules to avoid real network calls
     with (
@@ -94,7 +94,7 @@ def patch_client(mock_client):
 
 
 @pytest.fixture
-def ensure_fansync_importable():
+def ensure_fansync_importable() -> Generator[Any]:
     """Ensure the custom_components.fansync package trees are importable for tests.
 
     Relies on ROOT being added to sys.path above and HA's enable_custom_integrations fixture.
@@ -114,7 +114,7 @@ def ensure_fansync_importable():
 
 
 @pytest.fixture
-def mock_websocket():
+def mock_websocket() -> Any:
     """Create a mock WebSocket for testing async websockets library.
 
     Returns a mock that simulates WebSocket protocol:
@@ -132,7 +132,7 @@ def mock_websocket():
     # Track all sent requests
     mock_ws.sent_requests = []
 
-    async def track_send(msg):
+    async def track_send(msg: Any) -> None:
         """Track sent requests for test inspection.
 
         Note: Let JSONDecodeError propagate - tests should not send malformed JSON.

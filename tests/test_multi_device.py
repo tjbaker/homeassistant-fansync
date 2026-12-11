@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -21,7 +23,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 class MultiDeviceClient(FakeFanSyncClient):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         # dev1 has a light; dev2 is fan-only
         self.status_by_id: dict[str, dict[str, int]] = {
@@ -30,25 +32,25 @@ class MultiDeviceClient(FakeFanSyncClient):
         }
         self.device_ids = ["dev1", "dev2"]
         self.device_id = "dev1"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         if device_id is None:
             # Fallback for compatibility; return first device
             return dict(self.status_by_id[self.device_ids[0]])
         return dict(self.status_by_id.get(device_id, {}))
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         did = device_id or self.device_id
         self.status_by_id[did].update(data)
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 
@@ -70,7 +72,7 @@ async def setup_entry_with_client(
     return entry
 
 
-async def test_multi_device_entities_created(hass: HomeAssistant):
+async def test_multi_device_entities_created(hass: HomeAssistant) -> None:
     client = MultiDeviceClient()
     await setup_entry_with_client(hass, client)
 
@@ -96,7 +98,7 @@ async def test_multi_device_entities_created(hass: HomeAssistant):
         assert hass.states.get(eid) is not None
 
 
-async def test_multi_device_control_isolated(hass: HomeAssistant):
+async def test_multi_device_control_isolated(hass: HomeAssistant) -> None:
     client = MultiDeviceClient()
     await setup_entry_with_client(hass, client)
 
@@ -131,7 +133,7 @@ async def test_multi_device_control_isolated(hass: HomeAssistant):
     assert hass.states.get(dev2_eid).attributes.get("percentage") == 30
 
 
-async def test_multi_device_push_routed_to_correct_device(hass: HomeAssistant):
+async def test_multi_device_push_routed_to_correct_device(hass: HomeAssistant) -> None:
     """A push for one device must not overwrite another device's state.
 
     Regression for GH #185 / #188: pushes (and set acks) were attributed to the
@@ -167,26 +169,26 @@ async def test_multi_device_push_routed_to_correct_device(hass: HomeAssistant):
 class SingleDeviceListClient(FakeFanSyncClient):
     """Client that exposes empty device_ids to exercise fallback single-device path."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.status = {"H00": 1, "H02": 25, "H06": 0, "H01": 0}
         self.device_ids: list[str] = []
         self.device_id = "only"
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         self.status.update(data)
 
 
-async def test_single_device_fallback_still_works(hass: HomeAssistant):
+async def test_single_device_fallback_still_works(hass: HomeAssistant) -> None:
     client = SingleDeviceListClient()
     await setup_entry_with_client(hass, client)  # type: ignore[arg-type]
 

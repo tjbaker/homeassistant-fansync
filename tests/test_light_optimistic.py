@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -22,7 +23,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 class FailingLightClient(FakeFanSyncClient):
-    def __init__(self, initially_on: bool = False):
+    def __init__(self, initially_on: bool = False) -> None:
         super().__init__()
         # Include light keys so the light entity is created
         self.status = {
@@ -49,7 +50,7 @@ class FailingLightClient(FakeFanSyncClient):
         raise RuntimeError("boom")
 
 
-async def setup_entry_with_client(hass: HomeAssistant, client) -> MockConfigEntry:
+async def setup_entry_with_client(hass: HomeAssistant, client: Any) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain="fansync",
         title="FanSync",
@@ -67,7 +68,7 @@ async def setup_entry_with_client(hass: HomeAssistant, client) -> MockConfigEntr
     return entry
 
 
-async def test_light_turn_on_reverts_on_error(hass: HomeAssistant):
+async def test_light_turn_on_reverts_on_error(hass: HomeAssistant) -> None:
     client = FailingLightClient(initially_on=False)
     await setup_entry_with_client(hass, client)
 
@@ -90,7 +91,7 @@ async def test_light_turn_on_reverts_on_error(hass: HomeAssistant):
     assert state.state == "off"
 
 
-async def test_light_turn_off_reverts_on_error(hass: HomeAssistant):
+async def test_light_turn_off_reverts_on_error(hass: HomeAssistant) -> None:
     client = FailingLightClient(initially_on=True)
     await setup_entry_with_client(hass, client)
 

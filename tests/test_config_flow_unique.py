@@ -24,7 +24,7 @@ from homeassistant.core import HomeAssistant
 DOMAIN = "fansync"
 
 
-async def test_unique_id_and_duplicate(hass: HomeAssistant):
+async def test_unique_id_and_duplicate(hass: HomeAssistant) -> None:
     """First submission creates entry; second with same data aborts."""
     data = {"email": "unique@example.com", "password": "pw", "verify_ssl": True}
     with (

@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+import pytest
 import httpx
 import asyncio
 import json
@@ -34,7 +37,9 @@ def _lst_device_ok(device_id: str = "id") -> str:
     )
 
 
-async def test_reconnect_on_timeout_and_logging(hass: HomeAssistant, caplog, mock_websocket):
+async def test_reconnect_on_timeout_and_logging(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, mock_websocket: MagicMock
+) -> None:
     """Test that reconnect triggers on timeouts and logs as expected."""
     caplog.set_level(logging.DEBUG)
 
@@ -53,7 +58,7 @@ async def test_reconnect_on_timeout_and_logging(hass: HomeAssistant, caplog, moc
         http.post.return_value.json.return_value = {"token": "t"}
         http.post.return_value.raise_for_status.return_value = None
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator that triggers reconnect after 3 consecutive timeouts."""
             yield TimeoutError()  # no server greeting
             yield _login_ok()

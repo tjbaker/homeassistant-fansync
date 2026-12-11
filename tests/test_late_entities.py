@@ -42,8 +42,16 @@ async def _setup(hass: HomeAssistant, unique_id: str) -> MockConfigEntry:
     return entry
 
 
-def _entity(hass: HomeAssistant, platform: str, suffix: str) -> str | None:
+def _entity_or_none(hass: HomeAssistant, platform: str, suffix: str) -> str | None:
     return er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{DOMAIN}_{DEVICE}_{suffix}")
+
+
+def _entity(hass: HomeAssistant, platform: str, suffix: str) -> str:
+    entity_id = er.async_get(hass).async_get_entity_id(
+        platform, DOMAIN, f"{DOMAIN}_{DEVICE}_{suffix}"
+    )
+    assert entity_id is not None, "entity was not created"
+    return entity_id
 
 
 def _cloud_down(mock_client: Any) -> dict[str, bool]:
@@ -69,7 +77,7 @@ async def test_entities_appear_after_a_failed_first_read(
 
     assert _entity(hass, "fan", "fan") is not None
     for platform, suffix in LATE:
-        assert _entity(hass, platform, suffix) is None
+        assert _entity_or_none(hass, platform, suffix) is None
 
     cloud["down"] = False
     await entry.runtime_data["coordinator"].async_refresh()
@@ -90,17 +98,17 @@ async def test_entities_appear_when_a_push_first_carries_the_register(
     mock_client.status = {"H00": 1, "H02": 41, "H06": 0, "H01": 0}
     await _setup(hass, "late-push")
     for platform, suffix in LATE:
-        assert _entity(hass, platform, suffix) is None
+        assert _entity_or_none(hass, platform, suffix) is None
 
-    mock_client._status_callback(DEVICE, {"H0D": 1})
+    mock_client.push_status(DEVICE, {"H0D": 1})
     await hass.async_block_till_done()
 
     home_away = _entity(hass, "switch", "home_away")
     assert home_away is not None
     assert hass.states.get(home_away).state == "on"
     # Registers the device still has not reported create nothing.
-    assert _entity(hass, "sensor", "error") is None
-    assert _entity(hass, "light", "light") is None
+    assert _entity_or_none(hass, "sensor", "error") is None
+    assert _entity_or_none(hass, "light", "light") is None
 
 
 async def test_each_entity_is_added_once(
@@ -116,7 +124,7 @@ async def test_each_entity_is_added_once(
     coordinator = entry.runtime_data["coordinator"]
     for _ in range(3):
         await coordinator.async_refresh()
-        mock_client._status_callback(DEVICE, {"H0D": 0, "H0E": 0, "H0B": 1})
+        mock_client.push_status(DEVICE, {"H0D": 0, "H0E": 0, "H0B": 1})
         await hass.async_block_till_done()
 
     after = sorted(e.entity_id for e in er.async_entries_for_config_entry(registry, entry.entry_id))
@@ -143,5 +151,5 @@ async def test_a_lightless_fan_gets_no_late_light(
     await entry.runtime_data["coordinator"].async_refresh()
     await hass.async_block_till_done()
 
-    assert _entity(hass, "light", "light") is None
+    assert _entity_or_none(hass, "light", "light") is None
     assert _entity(hass, "switch", "home_away") is not None

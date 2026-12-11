@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 import asyncio
 import json
@@ -44,7 +46,7 @@ def _push_device_change(status: dict[str, int]) -> str:
 
 
 async def test_recv_loop_checks_connection_after_timeouts(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """The receive loop checks the connection after 3 consecutive timeouts and keeps reading.
 
@@ -66,7 +68,7 @@ async def test_recv_loop_checks_connection_after_timeouts(
         http.post.return_value.json.return_value = {"token": "t"}
         http.post.return_value.raise_for_status.return_value = None
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator for reconnect scenario."""
             # Initial connection
             yield TimeoutError()  # no server greeting
@@ -108,11 +110,13 @@ async def test_recv_loop_checks_connection_after_timeouts(
         await c.async_disconnect()
 
 
-async def test_recv_loop_handles_device_change_push(hass: HomeAssistant, mock_websocket) -> None:
+async def test_recv_loop_handles_device_change_push(
+    hass: HomeAssistant, mock_websocket: MagicMock
+) -> None:
     """Test that device_change push updates are tracked and forwarded."""
     client = FanSyncClient(hass, "e", "p", verify_ssl=True)
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         yield TimeoutError()  # no server greeting
         yield _login_ok()
         yield _lst_device_ok("dev")

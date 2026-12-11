@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -38,7 +40,7 @@ def _get_ok(status: dict[str, int]) -> str:
     return json.dumps({"status": "ok", "response": "get", "data": {"status": status}, "id": 3})
 
 
-async def test_disconnect_on_unload(hass: HomeAssistant):
+async def test_disconnect_on_unload(hass: HomeAssistant) -> None:
     c = FanSyncClient(hass, "e", "p")
     with (
         patch(
@@ -56,7 +58,7 @@ async def test_disconnect_on_unload(hass: HomeAssistant):
         ws = ws_connect.return_value
         ws.connect.return_value = None
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("id")
@@ -73,7 +75,7 @@ async def test_disconnect_on_unload(hass: HomeAssistant):
     ws.close.assert_called_once()
 
 
-async def test_set_retries_on_closed_socket(hass: HomeAssistant, mock_websocket):
+async def test_set_retries_on_closed_socket(hass: HomeAssistant, mock_websocket: MagicMock) -> None:
     """Test that async_set retries on closed socket error."""
     c = FanSyncClient(hass, "e", "p")
     with (
@@ -90,7 +92,7 @@ async def test_set_retries_on_closed_socket(hass: HomeAssistant, mock_websocket)
             "R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"token": "t"}}
         )()
 
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             """Generator for reconnect scenario."""
             # async_connect attempt 0: login send raises OSError, no recv consumed
             yield TimeoutError()  # attempt 0 greeting
@@ -113,7 +115,7 @@ async def test_set_retries_on_closed_socket(hass: HomeAssistant, mock_websocket)
         # First send raises closed; second succeeds
         send_count = {"count": 0}
 
-        async def _send(payload):
+        async def _send(payload: Any) -> Any:
             send_count["count"] += 1
             if send_count["count"] == 1:
                 raise OSError("closed")

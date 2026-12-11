@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import asyncio
@@ -25,17 +27,17 @@ from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
-def _login_ok():
+def _login_ok() -> str:
     return json.dumps({"response": "login", "status": "ok", "id": 1})
 
 
-def _lst_device_ok(device_id):
+def _lst_device_ok(device_id: str) -> str:
     return json.dumps({"response": "lst_device", "data": [{"device": device_id}], "id": 2})
 
 
 @pytest.mark.asyncio
 async def test_set_ack_with_status_triggers_callback_exactly_once(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """Test that set acknowledgments with status data trigger callback exactly once.
 
@@ -48,7 +50,7 @@ async def test_set_ack_with_status_triggers_callback_exactly_once(
     """
     client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides responses including set ack with status."""
         # Connection bootstrap
         yield TimeoutError()  # no server greeting
@@ -125,7 +127,7 @@ async def test_set_ack_with_status_triggers_callback_exactly_once(
 
 @pytest.mark.asyncio
 async def test_set_ack_without_status_does_not_trigger_callback(
-    hass: HomeAssistant, mock_websocket
+    hass: HomeAssistant, mock_websocket: MagicMock
 ) -> None:
     """Test that set acknowledgments without status data do not trigger callback.
 
@@ -134,7 +136,7 @@ async def test_set_ack_without_status_does_not_trigger_callback(
     """
     client = FanSyncClient(hass, "e", "p")
 
-    def recv_generator():
+    def recv_generator() -> Generator[Any]:
         """Generator that provides set ack without status data."""
         yield TimeoutError()  # no server greeting
         yield _login_ok()

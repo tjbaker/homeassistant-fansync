@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
 import httpx
 from unittest.mock import MagicMock
 import json
@@ -21,7 +23,7 @@ from homeassistant.core import HomeAssistant
 from tests.helpers import mock_http_client
 
 
-def _login_ok():
+def _login_ok() -> str:
     return json.dumps({"status": "ok", "response": "login", "id": 1})
 
 
@@ -35,7 +37,7 @@ def _push_status(status: dict[str, int]) -> str:
     return json.dumps({"status": "ok", "response": "evt", "data": {"status": status}, "id": 999})
 
 
-async def test_client_push_loop_invokes_callback(hass: HomeAssistant):
+async def test_client_push_loop_invokes_callback(hass: HomeAssistant) -> None:
     from custom_components.fansync.client import FanSyncClient
 
     seen: list[dict[str, int]] = []
@@ -57,7 +59,7 @@ async def test_client_push_loop_invokes_callback(hass: HomeAssistant):
         ws.connect.return_value = None
 
         # Return login, device list, then a push event
-        def recv_generator():
+        def recv_generator() -> Generator[Any]:
             yield TimeoutError()  # no server greeting
             yield _login_ok()
             yield _lst_device_ok("dev")

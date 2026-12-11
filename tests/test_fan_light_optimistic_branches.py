@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
@@ -20,30 +22,30 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
 class BranchClient(FakeFanSyncClient):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         # Fan on 20%, forward, normal; light off
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
         self.device_ids = ["dev"]
         self.device_id = "dev"
-        self._cb = None
+        self._cb: Callable[[str, dict[str, Any]], None] | None = None
 
-    async def async_connect(self):
+    async def async_connect(self) -> None:
         return None
 
-    async def async_disconnect(self):
+    async def async_disconnect(self) -> None:
         return None
 
-    async def async_get_status(self, device_id: str | None = None):
+    async def async_get_status(self, device_id: str | None = None) -> dict[str, Any]:
         return dict(self.status)
 
-    async def async_set(self, data: dict[str, int], *, device_id: str | None = None):
+    async def async_set(self, data: dict[str, int], *, device_id: str | None = None) -> None:
         # Immediate confirmation path
         self.status.update(data)
         if self._cb:
             self._cb(self.device_id, dict(self.status))
 
-    def set_status_callback(self, cb):
+    def set_status_callback(self, cb: Callable[[str, dict[str, Any]], None]) -> None:
         self._cb = cb
 
 
@@ -60,7 +62,7 @@ async def setup(hass: HomeAssistant, client: BranchClient) -> None:
         await hass.async_block_till_done()
 
 
-async def test_fan_turn_on_with_percentage_and_preset(hass: HomeAssistant):
+async def test_fan_turn_on_with_percentage_and_preset(hass: HomeAssistant) -> None:
     client = BranchClient()
     client.status.update({"H00": 0})  # start off
     await setup(hass, client)
@@ -77,7 +79,7 @@ async def test_fan_turn_on_with_percentage_and_preset(hass: HomeAssistant):
     assert state.attributes.get("preset_mode") == "fresh_air"
 
 
-async def test_fan_turn_off_success(hass: HomeAssistant):
+async def test_fan_turn_off_success(hass: HomeAssistant) -> None:
     client = BranchClient()
     await setup(hass, client)
 
@@ -88,7 +90,7 @@ async def test_fan_turn_off_success(hass: HomeAssistant):
     assert state.state == "off"
 
 
-async def test_fan_set_direction_success(hass: HomeAssistant):
+async def test_fan_set_direction_success(hass: HomeAssistant) -> None:
     client = BranchClient()
     await setup(hass, client)
 
@@ -102,7 +104,7 @@ async def test_fan_set_direction_success(hass: HomeAssistant):
     assert state.attributes.get("direction") == "reverse"
 
 
-async def test_fan_set_preset_mode_success(hass: HomeAssistant):
+async def test_fan_set_preset_mode_success(hass: HomeAssistant) -> None:
     client = BranchClient()
     await setup(hass, client)
 
@@ -116,7 +118,7 @@ async def test_fan_set_preset_mode_success(hass: HomeAssistant):
     assert state.attributes.get("preset_mode") == "fresh_air"
 
 
-async def test_light_turn_on_without_brightness(hass: HomeAssistant):
+async def test_light_turn_on_without_brightness(hass: HomeAssistant) -> None:
     client = BranchClient()
     await setup(hass, client)
 
@@ -127,7 +129,7 @@ async def test_light_turn_on_without_brightness(hass: HomeAssistant):
     assert state.state == "on"
 
 
-async def test_light_turn_off_success(hass: HomeAssistant):
+async def test_light_turn_off_success(hass: HomeAssistant) -> None:
     client = BranchClient()
     client.status.update({"H0B": 1, "H0C": 50})
     await setup(hass, client)

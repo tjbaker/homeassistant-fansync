@@ -100,7 +100,7 @@ async def test_failed_write_keeps_a_push_that_arrived_while_it_waited(
 
     async def _set(data: dict[str, int], *, device_id: str | None = None) -> None:
         # Someone reverses the fan from the wall control while the write waits.
-        mock_client._status_callback(DEVICE, {"H06": 1})
+        mock_client.push_status(DEVICE, {"H06": 1})
         await hass.async_block_till_done()
         raise TimeoutError("no ack")
 
