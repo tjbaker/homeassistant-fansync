@@ -22,12 +22,15 @@ See: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.Mock.sid
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.core import HomeAssistant
 
+from tests.helpers import mock_http_client
 from custom_components.fansync.client import FanSyncClient
 
 
@@ -49,7 +52,10 @@ async def test_recv_task_created_on_connect(hass: HomeAssistant, mock_websocket)
     """The recv task is created on connect; request/response routing needs it."""
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -82,7 +88,10 @@ async def test_recv_task_created_on_connect(hass: HomeAssistant, mock_websocket)
 async def test_get_timeout_raises(hass: HomeAssistant, mock_websocket):
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -124,7 +133,10 @@ async def test_push_ignores_irrelevant_frames(hass: HomeAssistant, mock_websocke
     seen: list[dict[str, int]] = []
     c = FanSyncClient(hass, "e", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

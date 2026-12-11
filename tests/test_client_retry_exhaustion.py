@@ -14,12 +14,15 @@
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
+from tests.helpers import mock_http_client
 
 
 @pytest.mark.asyncio
@@ -28,7 +31,10 @@ async def test_connect_retry_exhaustion_timeout(hass: HomeAssistant) -> None:
     client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -55,7 +61,10 @@ async def test_connect_retry_exhaustion_oserror(hass: HomeAssistant) -> None:
     client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -84,7 +93,10 @@ async def test_connect_retry_success_on_second_attempt(hass: HomeAssistant, mock
     client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -132,7 +144,10 @@ async def test_connect_retry_with_backoff(hass: HomeAssistant, mock_websocket) -
     client = FanSyncClient(hass, "e", "p")
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

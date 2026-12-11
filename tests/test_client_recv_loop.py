@@ -12,10 +12,13 @@
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import json
 from unittest.mock import patch, AsyncMock
 
 from homeassistant.core import HomeAssistant
+from tests.helpers import mock_http_client
 
 
 def _login_ok():
@@ -39,7 +42,10 @@ async def test_client_push_loop_invokes_callback(hass: HomeAssistant):
 
     c = FanSyncClient(hass, "e@example.com", "p", verify_ssl=True)
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

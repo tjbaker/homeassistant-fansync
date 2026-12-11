@@ -22,6 +22,8 @@ See: https://docs.python.org/3/library/unittest.mock.html#unittest.mock.Mock.sid
 
 from __future__ import annotations
 
+import httpx
+from unittest.mock import MagicMock
 import json
 from unittest.mock import patch, AsyncMock
 
@@ -29,6 +31,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.fansync.client import FanSyncClient
+from tests.helpers import mock_http_client
 
 
 def _login_ok() -> str:
@@ -57,7 +60,10 @@ async def test_websocket_timeout_converts_to_timeout_error(
     client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
@@ -112,7 +118,10 @@ async def test_websocket_timeout_during_recv_in_get_status(
     client = FanSyncClient(hass, "test@example.com", "password", verify_ssl=True)
 
     with (
-        patch("custom_components.fansync.client.httpx.Client") as http_cls,
+        patch(
+            "custom_components.fansync.client.get_async_client",
+            return_value=mock_http_client(),
+        ) as http_cls,
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,

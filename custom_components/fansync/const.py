@@ -126,6 +126,8 @@ OPTION_DISABLE_LIGHT = "disable_light"
 DEFAULT_DISABLE_LIGHT = False
 # Timeouts
 # HTTP timeouts apply to connect/read for login and token refresh
+API_SESSION_URL = "https://fanimation.apps.exosite.io/api:1/session"
+API_WS_URL = "wss://fanimation.apps.exosite.io/api:1/phone"
 DEFAULT_HTTP_TIMEOUT_SECS = 20
 MIN_HTTP_TIMEOUT_SECS = 5
 MAX_HTTP_TIMEOUT_SECS = 120

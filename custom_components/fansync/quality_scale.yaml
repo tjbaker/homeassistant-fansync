@@ -247,8 +247,8 @@ rules:
     comment: Uses httpx (async HTTP) and websockets (async WebSocket); 100% async codebase
   
   inject-websession:
-    status: in_progress
-    comment: Client doesn't accept external httpx.AsyncClient session; creates its own
+    status: done
+    comment: The HTTP login uses Home Assistant's shared httpx.AsyncClient (get_async_client)
   
   strict-typing:
     status: in_progress
