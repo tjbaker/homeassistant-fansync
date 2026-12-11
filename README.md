@@ -35,7 +35,7 @@ Custom Home Assistant integration for Fanimation FanSync devices with cloud push
 
 ### Device Control
 - **Fan:** On/off, speed, direction, preset modes (normal, fresh_air). Direction is hidden on fans the app marks as not reversible.
-- **Light:** On/off, brightness, and color temperature on tunable-white fixtures (fixed-temperature lights stay brightness-only).
+- **Light:** On/off, brightness, and color temperature on tunable-white fixtures (fixed-temperature lights stay brightness-only). Fans with two lights (the LD5 receivers, such as the TorchAire64-FD6R1LD5) get an **Up light** and a **Down light**; both share one color temperature, as in the Fanimation app. Color temperature steps follow the receiver: five (2700 to 5000 K) for L4, L5 and LD5, three (3000 to 5000 K) for L3. L0 to L2 receivers have no color temperature.
 - **Home Away** switch: the Fanimation app's Home Away mode, on fans that report it. Turning it on stops the fan; turning the fan on again ends the mode.
 - **Error** sensor (diagnostic): the fault the fan's receiver reports, such as under voltage, stalled fault or over temperature, or `none`. Read-only, created on fans that report the fault register.
 - **Light installed** switch on each fan's device page: turn it off on a fan with no light kit to remove its phantom Light entity.
@@ -54,6 +54,7 @@ Models the project has data on:
 | Kute 60 (`Kute60-FD6R1L5`) | Measured on hardware by the maintainer | Holds six speeds (20/35/50/65/80/100); see [The Speed Slider Jumps to a Different Value](#the-speed-slider-jumps-to-a-different-value) |
 | Spitfire V2 (`SpitfireV2-FD6R2L5`) | A user's logs | Continuous speed |
 | Corke 36 (`Corke36-FD6R1L5`) | A user's report | Light has five color temperatures (2700/3000/3500/4000/5000 K) |
+| TorchAire 64 (`TorchAire64-FD6R1LD5`) | Measured on hardware with the device probe by a user | Up light and down light; holds six speeds (20/35/50/65/80/100) like the Kute 60; light has five color temperatures (2700/3000/3500/4000/5000 K) |
 
 Other models are expected to work, because the fans share one protocol, but they behave differently in the details (which speeds they hold, what they report back). If yours is not listed, or misbehaves, please [open an issue](https://github.com/tjbaker/homeassistant-fansync/issues) with a diagnostics download so it can be added.
 
