@@ -49,23 +49,10 @@ async def async_get_config_entry_diagnostics(
                 str(coordinator.update_interval) if coordinator.update_interval else None
             ),
             "last_update_success": coordinator.last_update_success,
-            "last_exception": _format_exception(getattr(coordinator, "last_exception", None)),
-            "last_update_start_utc": getattr(coordinator, "_last_update_start_utc", None),
-            "last_update_end_utc": getattr(coordinator, "_last_update_end_utc", None),
-            "last_update_trigger": getattr(coordinator, "_last_update_trigger", None),
-            "last_update_timeout_devices": getattr(coordinator, "_last_update_timeout_devices", []),
-            "last_update_device_count": getattr(coordinator, "_last_update_device_count", None),
-            "last_update_success_utc": getattr(coordinator, "_last_update_success_utc", None),
-            "last_update_duration_ms": getattr(coordinator, "_last_update_duration_ms", None),
-            "last_poll_mismatch_keys": getattr(coordinator, "_last_poll_mismatch_keys", {}),
-            "last_poll_mismatch_history": getattr(coordinator, "_last_poll_mismatch_history", []),
-            "status_history": getattr(coordinator, "_status_history", []),
+            "last_exception": _format_exception(coordinator.last_exception),
+            **coordinator.diagnostics_data(),
             "device_count": len(coordinator.data) if coordinator.data else 0,
             "status_snapshot": summarize_status_snapshot(coordinator.data),
-            # Distinct values each device has reported per register (polls and
-            # pushes only). A quantized register such as a fan's speed shows
-            # its real levels here once the user has cycled through them.
-            "observed_values": getattr(coordinator, "_observed_values", {}),
             "assumed_values": coordinator.assumed_values(),
         }
 
