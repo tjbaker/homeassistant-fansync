@@ -103,6 +103,7 @@ class FanSyncClient:
         self._last_reconnect_utc: str | None = None
         self._last_recv_error: str | None = None
         self._last_recv_error_utc: str | None = None
+        self._last_recv_idle_utc: str | None = None
         self._command_history: list[dict[str, Any]] = []
         self._command_history_max = COMMAND_HISTORY_MAX
         # Message routing: map request ID to Future for async_get_status/async_set
@@ -717,11 +718,13 @@ class FanSyncClient:
                         self.hass.loop.call_soon(self._status_callback, push_device, pushed_status)
 
             except TimeoutError:
-                self._last_recv_error = "TimeoutError"
-                self._last_recv_error_utc = datetime.now(UTC).isoformat()
+                # Nothing arrived within the timeout. On a healthy connection that
+                # only means the fans were quiet, so it is not recorded as an error:
+                # a socket that has really closed raises ConnectionClosed instead.
+                self._last_recv_idle_utc = datetime.now(UTC).isoformat()
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug(
-                        "recv error=TimeoutError timeouts=%d backoff=%.1fs timeout_s=%.0f",
+                        "recv idle timeouts=%d backoff=%.1fs timeout_s=%.0f",
                         timeout_errors + 1,
                         backoff_sec,
                         ws_timeout,
@@ -769,6 +772,11 @@ class FanSyncClient:
                     backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
                     if reconnected:
                         self._record_reconnect()
+                    else:
+                        # The socket still reports open, so nothing above waited.
+                        # Without a pause a receive that keeps failing would spin
+                        # here without ever yielding and freeze the event loop.
+                        await asyncio.sleep(WS_RECV_SLEEP_SEC)
                 except Exception as reconnect_err:
                     if _LOGGER.isEnabledFor(logging.DEBUG):
                         _LOGGER.debug(
@@ -1356,6 +1364,7 @@ class FanSyncClient:
                 "last_reconnect_utc": self._last_reconnect_utc,
                 "last_recv_error": self._last_recv_error,
                 "last_recv_error_utc": self._last_recv_error_utc,
+                "last_recv_idle_utc": self._last_recv_idle_utc,
             },
             "push": {
                 "updates_received": self.metrics.push_updates_received,
