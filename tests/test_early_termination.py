@@ -28,7 +28,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from typing import Any
 from pytest_homeassistant.common import MockConfigEntry
-import httpx
+import httpx2
 from unittest.mock import MagicMock
 import asyncio
 import json

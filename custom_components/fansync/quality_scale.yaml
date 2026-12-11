@@ -205,8 +205,8 @@ rules:
     comment: translations/en.json provides config flow, options flow, and error translations
   
   exception-translations:
-    status: in_progress
-    comment: Error messages in config_flow.py not yet translatable (use translation keys)
+    status: done
+    comment: Every HomeAssistantError raised to the user has a translation key (write_failed, write_timeout, light_hidden_by_app)
   
   icon-translations:
     status: exempt
@@ -222,7 +222,10 @@ rules:
   
   stale-devices:
     status: in_progress
-    comment: No automatic device removal; devices persist until manually removed from account
+    comment: >-
+      A device the account no longer lists can be deleted from its device page
+      (async_remove_config_entry_device). It is not removed automatically: a
+      partial device list from the cloud would delete a user's entities.
   
   # ==========================================================================
   # Additional Considerations (Not part of formal quality scale)
@@ -251,6 +254,6 @@ rules:
     comment: The HTTP login uses Home Assistant's shared httpx.AsyncClient (get_async_client)
   
   strict-typing:
-    status: in_progress
-    comment: Type hints present but not using mypy --strict mode; some Any types remain
+    status: done
+    comment: The integration passes mypy --strict; the flags are set per module in pyproject.toml
 

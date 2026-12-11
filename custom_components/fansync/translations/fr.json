@@ -75,6 +75,9 @@
     }
   },
   "exceptions": {
+    "light_hidden_by_app": {
+      "message": "L'application Fanimation indique que ce ventilateur n'a pas de kit d'éclairage. Modifiez ce réglage dans l'application pour rétablir la lumière."
+    },
     "write_failed": {
       "message": "La commande n'a pas pu être envoyée au cloud Fanimation ({error}). Rien n'a été modifié."
     },

@@ -18,7 +18,7 @@ import json
 from collections.abc import Callable
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 from homeassistant.core import HomeAssistant
 
@@ -27,19 +27,19 @@ from custom_components.fansync.const import API_SESSION_URL, DEFAULT_HTTP_TIMEOU
 
 
 def _transport_client(
-    handler: Callable[[httpx.Request], httpx.Response],
-) -> httpx.AsyncClient:
-    """A real httpx.AsyncClient whose requests are answered by ``handler``."""
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    handler: Callable[[httpx2.Request], httpx2.Response],
+) -> httpx2.AsyncClient:
+    """A real httpx2.AsyncClient whose requests are answered by ``handler``."""
+    return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
 
 
 async def test_login_request_shape_and_token(hass: HomeAssistant) -> None:
     """The login posts the credentials as JSON to the session URL and returns the token."""
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx.Response(200, json={"token": "tok-1"})
+        return httpx2.Response(200, json={"token": "tok-1"})
 
     client = FanSyncClient(hass, "user@example.com", "secret", http_timeout_s=7)
     client._http = _transport_client(handler)
@@ -57,11 +57,11 @@ async def test_login_request_shape_and_token(hass: HomeAssistant) -> None:
 
 async def test_login_uses_default_timeout_when_none_configured(hass: HomeAssistant) -> None:
     """Without a configured timeout the documented default applies, not "wait forever"."""
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx.Response(200, json={"token": "t"})
+        return httpx2.Response(200, json={"token": "t"})
 
     client = FanSyncClient(hass, "e", "p")
     client._http = _transport_client(handler)
@@ -74,13 +74,13 @@ async def test_login_uses_default_timeout_when_none_configured(hass: HomeAssista
 async def test_rejected_credentials_raise_http_status_error(hass: HomeAssistant) -> None:
     """A 401 surfaces as HTTPStatusError, which setup maps to reauthentication."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, json={"error": "unauthorized"})
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(401, json={"error": "unauthorized"})
 
     client = FanSyncClient(hass, "e", "wrong")
     client._http = _transport_client(handler)
 
-    with pytest.raises(httpx.HTTPStatusError) as err:
+    with pytest.raises(httpx2.HTTPStatusError) as err:
         await client._fetch_token()
 
     assert err.value.response.status_code == 401
@@ -91,8 +91,8 @@ async def test_connect_takes_the_shared_client_and_records_http_failure(
 ) -> None:
     """Connect uses Home Assistant's client and records a failed login for diagnostics."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("no route", request=request)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("no route", request=request)
 
     shared = _transport_client(handler)
     client = FanSyncClient(hass, "e", "p", verify_ssl=False)
@@ -104,7 +104,7 @@ async def test_connect_takes_the_shared_client_and_records_http_failure(
         patch(
             "custom_components.fansync.client.websockets.connect", new_callable=AsyncMock
         ) as ws_connect,
-        pytest.raises(httpx.ConnectError),
+        pytest.raises(httpx2.ConnectError),
     ):
         await client.async_connect()
 

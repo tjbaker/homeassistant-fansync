@@ -20,7 +20,7 @@ otherwise both sides wait on each other and the login times out.
 from __future__ import annotations
 
 from typing import Any
-import httpx
+import httpx2
 from unittest.mock import MagicMock
 import json
 import logging

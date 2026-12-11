@@ -18,7 +18,7 @@ import asyncio
 from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.core import HomeAssistant
@@ -40,11 +40,11 @@ def _closed_socket() -> MagicMock:
     return ws
 
 
-def _http_answering(status_code: int) -> httpx.AsyncClient:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status_code, json={})
+def _http_answering(status_code: int) -> httpx2.AsyncClient:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status_code, json={})
 
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
 
 
 async def _run_recv_loop_briefly(client: FanSyncClient) -> None:
@@ -57,7 +57,7 @@ async def _run_recv_loop_briefly(client: FanSyncClient) -> None:
         await task
 
 
-def _client_needing_login(hass: HomeAssistant, http: httpx.AsyncClient) -> FanSyncClient:
+def _client_needing_login(hass: HomeAssistant, http: httpx2.AsyncClient) -> FanSyncClient:
     """A client whose socket has closed and whose token is gone."""
     client = FanSyncClient(hass, "e", "p", ws_timeout_s=1)
     client._ws = _closed_socket()

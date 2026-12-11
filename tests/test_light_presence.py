@@ -158,7 +158,10 @@ async def test_platforms_fallback_when_first_refresh_deferred(
             self.config_entry = config_entry
             self.data = None
 
-        def _update_device_registry(self, device_ids: list[str]) -> None:
+        def async_handle_push(self, device_id: str, status: dict[str, Any]) -> None:
+            return None
+
+        def update_device_registry(self, device_ids: list[str]) -> None:
             """Stub for device registry update (no-op in this test)."""
             pass
 

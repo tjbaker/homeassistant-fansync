@@ -17,11 +17,11 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 
 
 def mock_http_client(token: str = "t") -> MagicMock:
-    """Stand in for Home Assistant's shared httpx.AsyncClient.
+    """Stand in for Home Assistant's shared httpx2.AsyncClient.
 
     Patch it in where the client module looks it up::
 
@@ -32,10 +32,10 @@ def mock_http_client(token: str = "t") -> MagicMock:
     Both mocks are built from the real classes, so a test that reaches for a
     method the real client does not have fails instead of passing vacuously.
     """
-    response = MagicMock(spec=httpx.Response)
+    response = MagicMock(spec=httpx2.Response)
     response.json.return_value = {"token": token}
     response.raise_for_status.return_value = None
-    client = MagicMock(spec=httpx.AsyncClient)
+    client = MagicMock(spec=httpx2.AsyncClient)
     client.post.return_value = response
     return client
 

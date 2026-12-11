@@ -19,7 +19,7 @@ still running showed as off until the next poll, or for good with polling off.
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -64,7 +64,7 @@ def _failing_set(mock_client: Any, error: Exception) -> None:
         (TimeoutError("no ack"), "write_timeout"),
         (RuntimeError("WebSocket closed while sending"), "write_failed"),
         (OSError("network down"), "write_failed"),
-        (httpx.ConnectError("refused"), "write_failed"),
+        (httpx2.ConnectError("refused"), "write_failed"),
     ],
 )
 async def test_failed_write_shows_the_device_state_again(

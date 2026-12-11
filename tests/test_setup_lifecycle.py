@@ -10,11 +10,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""What setup leaves behind across reloads."""
+"""What setup leaves behind across reloads, and how it polls an empty account."""
+
+from typing import cast
 
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.fansync.client import FanSyncClient
+from custom_components.fansync.coordinator import FanSyncCoordinator
 from tests.fakes import FakeFanSyncClient
 
 
@@ -40,3 +44,17 @@ async def test_reload_does_not_stack_options_listeners(
     assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_config_entry.update_listeners == []
+
+
+async def test_poll_with_no_devices_reads_nothing(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """An account that lists no fans is an empty result, not a failed update."""
+    client = FakeFanSyncClient()
+    client.device_id = ""
+    client.device_ids = []
+    assert client.device_ids == []
+    coordinator = FanSyncCoordinator(hass, cast(FanSyncClient, client), mock_config_entry)
+
+    assert await coordinator._async_update_data() == {}
+    assert coordinator.diagnostics_data()["last_update_device_count"] == 0

@@ -21,9 +21,11 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from http import HTTPStatus
+from importlib.metadata import version
 from typing import Any
 
-import httpx
+import httpx2
 import websockets
 import websockets.asyncio.client
 from homeassistant.core import HomeAssistant
@@ -61,6 +63,18 @@ class _LoginRejected(RuntimeError):
     """The cloud answered the WebSocket login with anything but ok."""
 
 
+def is_auth_refusal(err: BaseException) -> bool:
+    """Whether the cloud refused the account's credentials.
+
+    Only these two statuses mean the password is wrong, and only they start
+    reauthentication. Any other HTTP error is the cloud's problem.
+    """
+    return isinstance(err, httpx2.HTTPStatusError) and err.response.status_code in (
+        HTTPStatus.UNAUTHORIZED,
+        HTTPStatus.FORBIDDEN,
+    )
+
+
 class FanSyncClient:
     """Async WebSocket client for FanSync API.
 
@@ -86,11 +100,7 @@ class FanSyncClient:
         self._http_timeout_s = http_timeout_s
         self._ws_timeout_s = ws_timeout_s
         self._ssl_context: ssl.SSLContext | None = None
-        # Home Assistant's shared client. Since 2026.11 that is an httpx2 client,
-        # and Home Assistant aliases the name `httpx` to httpx2 when it starts,
-        # so the two are one module at runtime and two unrelated ones to mypy.
-        # Any until the minimum version allows importing httpx2 by name.
-        self._http: Any = None
+        self._http: httpx2.AsyncClient | None = None
         # Using ClientConnection (concrete type) instead of ClientProtocol (abstract).
         # websockets.connect() returns ClientConnection, and mypy needs the concrete type.
         self._ws: websockets.asyncio.client.ClientConnection | None = None
@@ -102,7 +112,7 @@ class FanSyncClient:
         self._status_callback: Callable[[str, dict[str, Any]], None] | None = None
         self._auth_failed_callback: Callable[[], None] | None = None
         self._running: bool = False
-        self._recv_task: asyncio.Task | None = None
+        self._recv_task: asyncio.Task[None] | None = None
         self._push_count: int = 0
         self._last_push_monotonic: float | None = None
         self._last_push_utc: str | None = None
@@ -366,7 +376,10 @@ class FanSyncClient:
             timeout=float(timeout_s),
         )
         resp.raise_for_status()
-        return resp.json()["token"]
+        token = resp.json()["token"]
+        if not isinstance(token, str):
+            raise RuntimeError("Login response carried no usable token")
+        return token
 
     async def _ws_recv_greeting(
         self, ws: websockets.asyncio.client.ClientConnection
@@ -791,11 +804,7 @@ class FanSyncClient:
         which starts reauthentication. The receive loop has no caller, and with
         fallback polling off nothing else would ever notice.
         """
-        if not isinstance(err, httpx.HTTPStatusError):
-            return
-        if err.response.status_code not in (401, 403):
-            return
-        if self._auth_failed_callback is not None:
+        if is_auth_refusal(err) and self._auth_failed_callback is not None:
             self.hass.loop.call_soon(self._auth_failed_callback)
 
     def _record_reconnect(self) -> None:
@@ -1184,8 +1193,8 @@ class FanSyncClient:
             # Environment info
             "environment": {
                 "python_version": sys.version.split()[0],
-                "websockets_version": websockets.__version__,
-                "httpx_version": httpx.__version__,
+                "websockets_version": version("websockets"),
+                "httpx_version": httpx2.__version__,
             },
             # Configuration
             "configuration": {

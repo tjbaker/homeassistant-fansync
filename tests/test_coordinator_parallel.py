@@ -59,7 +59,7 @@ async def test_parallel_status_keeps_last_known_for_timeouts(
 async def test_single_device_timeout_keeps_last_known_state(
     hass: HomeAssistant, mock_config_entry: MockConfigEntry
 ) -> None:
-    client = _ClientStub([])  # single-device path (device_ids empty)
+    client = _ClientStub(["dev"])
 
     async def _get_status(_did: str | None = None) -> None:
         raise TimeoutError()

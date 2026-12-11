@@ -81,7 +81,7 @@ async def test_fan_emits_debug_logs(hass: HomeAssistant, caplog: pytest.LogCaptu
     fake_monotonic = FakeMonotonic(base)
 
     with (
-        patch("custom_components.fansync.fan.time.monotonic", side_effect=fake_monotonic),
+        patch("custom_components.fansync.entity.time.monotonic", side_effect=fake_monotonic),
         patch.object(
             FanSyncFan,
             "_retry_update_until",

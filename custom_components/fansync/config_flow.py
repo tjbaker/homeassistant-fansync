@@ -14,17 +14,16 @@ from __future__ import annotations
 
 import json
 import logging
-from http import HTTPStatus
 from typing import Any, NamedTuple
 
-import httpx
+import httpx2
 import probatio as vol
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
-from .client import FanSyncClient
+from .client import FanSyncClient, is_auth_refusal
 from .const import (
     CONF_EMAIL,
     CONF_HTTP_TIMEOUT,
@@ -89,17 +88,16 @@ def _timeout_placeholders(client: FanSyncClient) -> dict[str, str]:
 
 def _classify_connect_error(exc: Exception, client: FanSyncClient) -> tuple[str, dict[str, str]]:
     """Map a failed trial connection to an error key and its placeholders."""
-    if isinstance(exc, httpx.HTTPStatusError):
-        status = exc.response.status_code
-        _LOGGER.error("Login failed: HTTP %s", status)
+    if isinstance(exc, httpx2.HTTPStatusError):
+        _LOGGER.error("Login failed: HTTP %s", exc.response.status_code)
         # Only a refusal means the credentials are wrong. A server error says
         # nothing about them, and telling the user to retype a good password
         # would send them the wrong way.
-        if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+        if is_auth_refusal(exc):
             return "invalid_auth", {}
         return "cannot_connect", {}
     if isinstance(exc, TimeoutError):
-        # httpx timeouts are not TimeoutError; this is the WebSocket side.
+        # httpx2 timeouts are not TimeoutError; this is the WebSocket side.
         _LOGGER.error("WebSocket connection timed out")
         try:
             return "ws_timeout", _timeout_placeholders(client)
@@ -107,7 +105,7 @@ def _classify_connect_error(exc: Exception, client: FanSyncClient) -> tuple[str,
             # The timings are a courtesy; without them the plain message will do.
             _LOGGER.debug("Failed to capture diagnostics: %s", type(diag_exc).__name__)
             return "cannot_connect", {}
-    if isinstance(exc, httpx.ConnectError | httpx.TimeoutException | OSError):
+    if isinstance(exc, httpx2.ConnectError | httpx2.TimeoutException | OSError):
         _LOGGER.error("Network connection failed: %s", type(exc).__name__)
         return "cannot_connect", {}
     _LOGGER.error("Unexpected error while connecting: %s: %s", type(exc).__name__, exc)

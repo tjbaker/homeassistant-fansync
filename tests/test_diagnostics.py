@@ -13,7 +13,7 @@
 """Tests for FanSync diagnostics."""
 
 from collections.abc import Generator
-import httpx
+import httpx2
 import asyncio
 import json
 from typing import Any

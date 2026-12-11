@@ -53,7 +53,7 @@ async def test_light_entity_lifecycle(hass: HomeAssistant, patch_client: FakeFan
 
 async def test_light_availability(hass: HomeAssistant, patch_client: FakeFanSyncClient) -> None:
     """Test light entity availability based on device data presence."""
-    from custom_components.fansync import DOMAIN
+    from custom_components.fansync.const import DOMAIN
 
     # Create config entry
     entry = MockConfigEntry(

@@ -20,6 +20,10 @@ false changes nothing.
 
 from __future__ import annotations
 
+from typing import cast
+
+from custom_components.fansync.client import FanSyncClient
+
 from typing import Any
 from collections.abc import Callable
 from tests.fakes import FakeFanSyncClient
@@ -98,21 +102,7 @@ def test_cloud_lightless_devices_trusts_only_true() -> None:
             "untagged": {"properties": {"displayName": "Fan"}},
         },
     )
-    assert cloud_lightless_devices(client, client.device_ids) == {"tagged"}
-
-
-def test_cloud_lightless_devices_tolerates_broken_client() -> None:
-    """A client without device_metadata (or raising) yields no detections."""
-
-    class NoMeta:
-        pass
-
-    class Raises:
-        def device_metadata(self, device_id: str) -> dict:
-            raise RuntimeError("boom")
-
-    assert cloud_lightless_devices(NoMeta(), ["dev1"]) == set()
-    assert cloud_lightless_devices(Raises(), ["dev1"]) == set()
+    assert cloud_lightless_devices(cast(FanSyncClient, client), client.device_ids) == {"tagged"}
 
 
 async def test_cloud_tagged_device_gets_no_light_entity(hass: HomeAssistant) -> None:

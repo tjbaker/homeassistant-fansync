@@ -93,7 +93,9 @@ async def test_early_registry_handles_missing_profile_gracefully(
     mock_client = MagicMock()
     mock_client.device_id = "test_device_456"
     mock_client.device_ids = ["test_device_456"]
-    mock_client.device_profile.return_value = None  # No profile data available yet
+    # No profile yet. The real client answers an unknown device with an empty dict.
+    mock_client.device_profile.return_value = {}
+    mock_client.device_metadata.return_value = {}
     mock_client.ws_timeout_seconds.return_value = 30
 
     async def mock_connect() -> None:
