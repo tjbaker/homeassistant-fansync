@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 import asyncio
 import logging
 import time
@@ -25,8 +26,9 @@ from custom_components.fansync.client import FanSyncClient
 from custom_components.fansync.fan import FanSyncFan
 
 
-class LogClient:
+class LogClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_ids = ["dev"]
         self.device_id = "dev"

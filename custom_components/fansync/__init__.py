@@ -41,7 +41,6 @@ from .const import (
     DOMAIN,
     OPTION_FALLBACK_POLL_SECS,
     PLATFORMS,
-    POLL_STATUS_TIMEOUT_SECS,
     lightless_signal,
     resolve_lightless_devices,
 )
@@ -73,8 +72,7 @@ def _get_client_device_ids(client: FanSyncClient) -> list[str]:
     Returns list of non-empty device IDs from client.device_ids,
     falling back to single client.device_id if device_ids is empty.
     """
-    ids = getattr(client, "device_ids", []) or [getattr(client, "device_id", None)]
-    return [i for i in ids if i]
+    return [i for i in client.device_ids if i]
 
 
 def _remove_lightless_light_entities(hass: HomeAssistant, lightless: set[str]) -> None:
@@ -149,38 +147,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: FanSyncConfigEntry) -> b
                 entry.data.get(CONF_VERIFY_SSL, True),
             )
 
-        # Register a push callback if supported by the client
-        if hasattr(client, "set_status_callback"):
+        # Register the push callback
+        def _on_status(device_id: str, status: dict[str, object]) -> None:
+            # Merge pushed status for this device into the coordinator's mapping.
+            # device_id identifies the originating device so multi-device setups
+            # do not cross-contaminate each other's state.
+            did = device_id or client.device_id or "unknown"
+            current = coordinator.data or {}
+            merged: dict[str, dict[str, object]] = dict(current)
+            # Pushes may carry only the changed keys; merge into the cached
+            # snapshot so untouched registers (e.g. H04) are not lost.
+            previous = current.get(did)
+            device_status = dict(previous) if isinstance(previous, dict) else {}
+            device_status.update(status)
+            merged[did] = device_status
+            coordinator.record_observed_status(did, status, pushed=True)
+            coordinator.async_set_updated_data(merged)
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug("push merge d=%s keys=%s", did, list(status.keys()))
 
-            def _on_status(device_id: str, status: dict[str, object]) -> None:
-                # Merge pushed status for this device into the coordinator's mapping.
-                # device_id identifies the originating device so multi-device setups
-                # do not cross-contaminate each other's state.
-                did = device_id or getattr(client, "device_id", None) or "unknown"
-                current = coordinator.data or {}
-                merged: dict[str, dict[str, object]] = dict(current)
-                # Pushes may carry only the changed keys; merge into the cached
-                # snapshot so untouched registers (e.g. H04) are not lost.
-                previous = current.get(did)
-                device_status = dict(previous) if isinstance(previous, dict) else {}
-                device_status.update(status)
-                merged[did] = device_status
-                coordinator.record_observed_status(did, status, pushed=True)
-                coordinator.async_set_updated_data(merged)
-                if _LOGGER.isEnabledFor(logging.DEBUG):
-                    _LOGGER.debug("push merge d=%s keys=%s", did, list(status.keys()))
-
-            client.set_status_callback(_on_status)
+        client.set_status_callback(_on_status)
         # Perform first refresh with a guard; proceed even if it times out
         try:
             # Use a first-refresh guard equal to the configured WS timeout
-            try:
-                _val = client.ws_timeout_seconds()
-                if asyncio.iscoroutine(_val):
-                    _val = await _val
-                first_refresh_timeout = int(_val)
-            except Exception:
-                first_refresh_timeout = POLL_STATUS_TIMEOUT_SECS
+            first_refresh_timeout = client.ws_timeout_seconds()
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug("initial refresh guard timeout_s=%d", first_refresh_timeout)
             refresh_start = time.monotonic()

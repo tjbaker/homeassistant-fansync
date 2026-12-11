@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -19,8 +20,9 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class MetaClient:
+class MetaClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         self.device_ids = ["alpha"]
         self.device_id = "alpha"
         self.status = {"H00": 1, "H02": 10, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}

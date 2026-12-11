@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -19,8 +20,9 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class MultiDeviceClient:
+class MultiDeviceClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         # dev1 has a light; dev2 is fan-only
         self.status_by_id: dict[str, dict[str, int]] = {
             "dev1": {"H00": 1, "H02": 20, "H06": 0, "H01": 0, "H0B": 1, "H0C": 50},
@@ -162,10 +164,11 @@ async def test_multi_device_push_routed_to_correct_device(hass: HomeAssistant):
     assert hass.states.get(dev1_eid).attributes.get("percentage") == 20
 
 
-class SingleDeviceListClient:
+class SingleDeviceListClient(FakeFanSyncClient):
     """Client that exposes empty device_ids to exercise fallback single-device path."""
 
     def __init__(self):
+        super().__init__()
         self.status = {"H00": 1, "H02": 25, "H06": 0, "H01": 0}
         self.device_ids: list[str] = []
         self.device_id = "only"

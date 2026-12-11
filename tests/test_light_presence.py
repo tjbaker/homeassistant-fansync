@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -21,8 +22,9 @@ from custom_components.fansync.const import DOMAIN
 
 
 def _make_client(status: dict[str, object], device_id: str):
-    class _Client:
+    class _Client(FakeFanSyncClient):
         def __init__(self, s: dict[str, object], did: str):
+            super().__init__()
             self.status = s
             self.device_id = did
 

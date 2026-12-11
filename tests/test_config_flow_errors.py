@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import Mock, patch
 
 import httpx
@@ -88,8 +89,9 @@ async def test_config_flow_no_devices(hass: HomeAssistant) -> None:
     assert result["type"] == data_entry_flow.FlowResultType.FORM
 
     # Mock a client that connects successfully but has no devices
-    class EmptyClient:
+    class EmptyClient(FakeFanSyncClient):
         def __init__(self, *args, **kwargs):
+            super().__init__()
             pass
 
         async def async_connect(self):

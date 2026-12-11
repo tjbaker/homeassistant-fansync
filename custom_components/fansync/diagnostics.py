@@ -73,71 +73,67 @@ async def async_get_config_entry_diagnostics(
     if client:
         try:
             # Use new comprehensive diagnostics method
-            if hasattr(client, "get_diagnostics_data"):
-                client_diag = client.get_diagnostics_data()
-                diagnostics.update(client_diag)
+            client_diag = client.get_diagnostics_data()
+            diagnostics.update(client_diag)
 
             # Add device IDs
-            device_ids = getattr(client, "device_ids", [])
+            device_ids = client.device_ids
             diagnostics["device_ids"] = device_ids
 
             # Connection quality analysis
-            if hasattr(client, "metrics"):
-                metrics = client.metrics
-                analysis = _analyze_connection_quality(metrics)
-                diagnostics["connection_analysis"] = analysis
+            metrics = client.metrics
+            analysis = _analyze_connection_quality(metrics)
+            diagnostics["connection_analysis"] = analysis
 
             # Device profiles (sanitized)
-            if hasattr(client, "device_profile"):
-                profiles = {}
-                for device_id in device_ids:
-                    profile = client.device_profile(device_id)
-                    if profile:
-                        # Include useful metadata, exclude sensitive data
-                        sanitized: dict[str, Any] = {}
-                        # Include the full esh block (device model / capability
-                        # descriptor: brand, model, class, device_id, esh_version).
-                        # It carries no secrets — the sensitive "cert" block is never
-                        # copied — and its fields help diagnose device-capability
-                        # issues (e.g. fans that advertise a light channel they lack).
-                        esh = profile.get("esh")
-                        if isinstance(esh, dict):
-                            sanitized["esh"] = dict(esh)
-                        # Surface which top-level profile blocks exist (not their
-                        # contents) so capability data outside esh is discoverable.
-                        sanitized["profile_keys"] = sorted(profile.keys())
-                        if "module" in profile:
-                            # Mask MAC address for privacy (show first 3 octets only)
-                            mac = profile["module"].get("mac_address", "")
-                            if mac and len(mac.split(":")) >= 3:
-                                masked_mac = ":".join(mac.split(":")[:3] + ["XX", "XX", "XX"])
-                            else:
-                                masked_mac = None
-                            sanitized["module"] = {
-                                "firmware_version": profile["module"].get("firmware_version"),
-                                "mac_address": masked_mac,
-                            }
-                        profiles[device_id] = sanitized
-                diagnostics["device_profiles"] = profiles
+            profiles = {}
+            for device_id in device_ids:
+                profile = client.device_profile(device_id)
+                if profile:
+                    # Include useful metadata, exclude sensitive data
+                    sanitized: dict[str, Any] = {}
+                    # Include the full esh block (device model / capability
+                    # descriptor: brand, model, class, device_id, esh_version).
+                    # It carries no secrets — the sensitive "cert" block is never
+                    # copied — and its fields help diagnose device-capability
+                    # issues (e.g. fans that advertise a light channel they lack).
+                    esh = profile.get("esh")
+                    if isinstance(esh, dict):
+                        sanitized["esh"] = dict(esh)
+                    # Surface which top-level profile blocks exist (not their
+                    # contents) so capability data outside esh is discoverable.
+                    sanitized["profile_keys"] = sorted(profile.keys())
+                    if "module" in profile:
+                        # Mask MAC address for privacy (show first 3 octets only)
+                        mac = profile["module"].get("mac_address", "")
+                        if mac and len(mac.split(":")) >= 3:
+                            masked_mac = ":".join(mac.split(":")[:3] + ["XX", "XX", "XX"])
+                        else:
+                            masked_mac = None
+                        sanitized["module"] = {
+                            "firmware_version": profile["module"].get("firmware_version"),
+                            "mac_address": masked_mac,
+                        }
+                    profiles[device_id] = sanitized
+            diagnostics["device_profiles"] = profiles
 
             # Device metadata (sanitized)
-            if hasattr(client, "device_metadata"):
-                meta = {}
-                for device_id in device_ids:
-                    meta[device_id] = async_redact_data(
-                        client.device_metadata(device_id),
-                        {
-                            "access_token",
-                            "api_key",
-                            "email",
-                            "owner",
-                            "password",
-                            "refresh_token",
-                            "secret",
-                            "token",
-                        },
-                    )
-                diagnostics["device_metadata"] = meta
+            meta = {}
+            for device_id in device_ids:
+                meta[device_id] = async_redact_data(
+                    client.device_metadata(device_id),
+                    {
+                        "access_token",
+                        "api_key",
+                        "email",
+                        "owner",
+                        "password",
+                        "refresh_token",
+                        "secret",
+                        "token",
+                    },
+                )
+            diagnostics["device_metadata"] = meta
 
         except Exception as err:
             diagnostics["client_error"] = str(err)

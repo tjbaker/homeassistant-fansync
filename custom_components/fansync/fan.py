@@ -55,7 +55,7 @@ async def async_setup_entry(
     coordinator: FanSyncCoordinator = runtime_data["coordinator"]
     client: FanSyncClient = runtime_data["client"]
     # Create one Fan entity per device ID
-    device_ids = getattr(client, "device_ids", []) or [client.device_id]
+    device_ids = client.device_ids
     # Devices the cloud marks as not reversible (properties.hideFanDirection,
     # see issue #228) do not get a direction control.
     no_direction = cloud_no_direction_devices(client, device_ids)

@@ -1282,6 +1282,11 @@ class FanSyncClient:
             return list(self._device_ids)
         return [d for d in [self._device_id] if d]
 
+    @property
+    def last_push_monotonic(self) -> float | None:
+        """When the last push arrived, on the monotonic clock; None before the first."""
+        return self._last_push_monotonic
+
     def device_metadata(self, device_id: str) -> dict[str, Any]:
         return dict(self._device_meta.get(device_id, {}))
 

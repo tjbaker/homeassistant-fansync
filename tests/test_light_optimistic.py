@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 import pytest
@@ -20,8 +21,9 @@ from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class FailingLightClient:
+class FailingLightClient(FakeFanSyncClient):
     def __init__(self, initially_on: bool = False):
+        super().__init__()
         # Include light keys so the light entity is created
         self.status = {
             "H00": 1 if initially_on else 0,  # power

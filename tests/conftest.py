@@ -41,6 +41,8 @@ if str(ROOT) not in sys.path:
 # later HA import is a no-op.
 import custom_components  # noqa: E402
 
+from tests.fakes import FakeFanSyncClient  # noqa: E402
+
 
 @pytest.fixture
 def mock_config_entry() -> MockConfigEntry:
@@ -75,39 +77,8 @@ def mock_executor_for_ssl() -> Generator[None]:
 
 
 @pytest.fixture
-def mock_client():
-    class _Mock:
-        def __init__(self):
-            self.status = {"H00": 1, "H02": 41, "H06": 0, "H01": 0, "H0B": 0, "H0C": 0}
-            self.device_id = "test-device"
-            self.device_ids = [self.device_id]
-            self.profile = {}
-            self._status_callback = None
-
-        async def async_connect(self):
-            return None
-
-        async def async_disconnect(self):
-            return None
-
-        async def async_get_status(self, device_id: str | None = None):
-            # Return flat status dict for this mock device; empty dict for unknown device_id.
-            # Supports optional device_id for compatibility with legacy single-device and
-            # newer multi-device caller paths.
-            if device_id is None or device_id == self.device_id:
-                return self.status
-            return {}
-
-        async def async_set(self, data, *, device_id: str | None = None):
-            self.status.update(data)
-
-        def device_profile(self, device_id: str) -> dict:
-            return self.profile
-
-        def set_status_callback(self, callback) -> None:
-            self._status_callback = callback
-
-    return _Mock()
+def mock_client() -> FakeFanSyncClient:
+    return FakeFanSyncClient()
 
 
 @pytest.fixture

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 import asyncio
 from unittest.mock import patch
 
@@ -19,8 +20,9 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class DelayedClient:
+class DelayedClient(FakeFanSyncClient):
     def __init__(self):
+        super().__init__()
         # No light keys to avoid creating a light entity
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "retry-device"

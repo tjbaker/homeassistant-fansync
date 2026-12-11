@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 import time
 from unittest.mock import patch
 
@@ -19,8 +20,9 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 
-class OverlayClient:
+class OverlayClient(FakeFanSyncClient):
     def __init__(self, confirm_delay: float = 0.2):
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_ids = ["dev"]
         self.device_id = "dev"

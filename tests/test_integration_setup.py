@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from collections.abc import Callable
 from unittest.mock import patch
 
@@ -24,8 +25,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.fansync import async_setup_entry
 
 
-class ClientWithCallback:
+class ClientWithCallback(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.status = {"H00": 1, "H02": 20, "H06": 0, "H01": 0}
         self.device_id = "setup-device"
         self._cb = None
@@ -48,8 +50,9 @@ class ClientWithCallback:
         self._cb = cb
 
 
-class ClientConnectTimeout:
+class ClientConnectTimeout(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.disconnected = False
 
     async def async_connect(self) -> None:
@@ -59,8 +62,9 @@ class ClientConnectTimeout:
         self.disconnected = True
 
 
-class ClientAuthError:
+class ClientAuthError(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.disconnected = False
 
     async def async_connect(self) -> None:
@@ -72,8 +76,9 @@ class ClientAuthError:
         self.disconnected = True
 
 
-class ClientRuntimeError:
+class ClientRuntimeError(FakeFanSyncClient):
     def __init__(self) -> None:
+        super().__init__()
         self.disconnected = False
 
     async def async_connect(self) -> None:

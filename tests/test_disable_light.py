@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -27,10 +28,11 @@ from custom_components.fansync.const import (
 )
 
 
-class LightClient:
+class LightClient(FakeFanSyncClient):
     """Multi-device client where every device reports a light channel."""
 
     def __init__(self, device_ids: list[str]):
+        super().__init__()
         self.device_ids = list(device_ids)
         self.device_id = device_ids[0]
         self.status_by_id = {

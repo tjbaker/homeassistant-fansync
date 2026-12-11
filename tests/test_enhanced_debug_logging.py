@@ -268,6 +268,7 @@ async def test_coordinator_poll_trigger_logged(
 
     mock_client = AsyncMock()
     mock_client.device_ids = ["dev1"]
+    mock_client.last_push_monotonic = None
     mock_client.async_get_status.return_value = {KEY_POWER: 1, KEY_SPEED: 50}
 
     coordinator = FanSyncCoordinator(hass, mock_client, mock_config_entry)

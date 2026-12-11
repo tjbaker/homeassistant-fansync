@@ -81,7 +81,7 @@ async def async_setup_entry(
 
     # Devices with no physical light: the user's per-device option plus devices
     # the cloud marks lightless (properties.hideLightDimmer, see issue #199).
-    all_ids = getattr(client, "device_ids", []) or (list(data) if isinstance(data, dict) else [])
+    all_ids = client.device_ids or (list(data) if isinstance(data, dict) else [])
     lightless = resolve_lightless_devices(entry.options, all_ids) | cloud_lightless_devices(
         client, all_ids
     )
