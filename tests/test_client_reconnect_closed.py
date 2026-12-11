@@ -12,7 +12,7 @@
 
 from __future__ import annotations
 
-import httpx
+import httpx2
 from unittest.mock import MagicMock
 import asyncio
 import json

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from typing import Any
-import httpx
+import httpx2
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock, patch

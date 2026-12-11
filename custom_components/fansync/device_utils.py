@@ -15,17 +15,19 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 
 from .const import DOMAIN
+
+if TYPE_CHECKING:
+    from .client import FanSyncClient
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def profile_model(client: Any, device_id: str) -> object:
+def profile_model(client: FanSyncClient, device_id: str) -> object:
     """Return the device's ``esh.model`` from the client's cached profile.
 
     None when the profile is not known yet or it lacks an ``esh`` block.
@@ -38,29 +40,22 @@ def profile_model(client: Any, device_id: str) -> object:
     return esh.get("model")
 
 
-def _cloud_flagged_devices(client: Any, device_ids: Iterable[str], flag: str) -> set[str]:
+def _cloud_flagged_devices(client: FanSyncClient, device_ids: Iterable[str], flag: str) -> set[str]:
     """Return device_ids whose cloud metadata has ``properties.<flag>`` set to true.
 
     Only an explicit ``True`` counts. The official app writes these per-device
     hints when the owner configures the fan there; absence proves nothing, so a
-    missing or false flag never changes behavior. Tolerant of clients without
-    metadata support (returns an empty set on any error).
+    missing or false flag never changes behavior.
     """
     flagged: set[str] = set()
     for device_id in device_ids:
-        try:
-            meta = client.device_metadata(device_id)
-        except Exception:
-            continue
-        if not isinstance(meta, dict):
-            continue
-        props = meta.get("properties")
+        props = client.device_metadata(device_id).get("properties")
         if isinstance(props, dict) and props.get(flag) is True:
             flagged.add(device_id)
     return flagged
 
 
-def cloud_lightless_devices(client: Any, device_ids: Iterable[str]) -> set[str]:
+def cloud_lightless_devices(client: FanSyncClient, device_ids: Iterable[str]) -> set[str]:
     """Return device_ids the Fanimation cloud marks as having no light kit.
 
     The official app sets ``properties.hideLightDimmer`` to true on devices whose
@@ -73,7 +68,7 @@ def cloud_lightless_devices(client: Any, device_ids: Iterable[str]) -> set[str]:
     return _cloud_flagged_devices(client, device_ids, "hideLightDimmer")
 
 
-def cloud_no_direction_devices(client: Any, device_ids: Iterable[str]) -> set[str]:
+def cloud_no_direction_devices(client: FanSyncClient, device_ids: Iterable[str]) -> set[str]:
     """Return device_ids the Fanimation cloud marks as not reversible.
 
     The official app sets ``properties.hideFanDirection`` to true on devices
@@ -96,7 +91,7 @@ class DeviceDetails:
     connections: set[tuple[str, str]]
 
 
-def device_details(client: Any, device_id: str) -> DeviceDetails:
+def device_details(client: FanSyncClient, device_id: str) -> DeviceDetails:
     """Resolve a device's registry details from the client's cached profile."""
     brand = "Fanimation"
     model = "FanSync"
@@ -104,39 +99,30 @@ def device_details(client: Any, device_id: str) -> DeviceDetails:
     sw: str | None = None
     mac: str | None = None
 
-    try:
-        prof = client.device_profile(device_id)
-        if isinstance(prof, dict):
-            esh = prof.get("esh")
-            if isinstance(esh, dict):
-                model = esh.get("model", model)
-                brand = esh.get("brand", brand)
-            module = prof.get("module")
-            if isinstance(module, dict):
-                fv = module.get("firmware_version")
-                if isinstance(fv, str) and fv:
-                    sw = fv
-                m = module.get("mac_address")
-                if isinstance(m, str) and m:
-                    mac = m.lower()
-    except Exception:
-        # Best-effort device info; ignore profile errors
-        pass
+    # The profile and the metadata come from the cloud, so every level is
+    # checked before it is trusted.
+    prof = client.device_profile(device_id)
+    esh = prof.get("esh")
+    if isinstance(esh, dict):
+        model = esh.get("model", model)
+        brand = esh.get("brand", brand)
+    module = prof.get("module")
+    if isinstance(module, dict):
+        fv = module.get("firmware_version")
+        if isinstance(fv, str) and fv:
+            sw = fv
+        m = module.get("mac_address")
+        if isinstance(m, str) and m:
+            mac = m.lower()
 
     # Prefer the user's display name from the account (e.g. "Living Room Fan")
     # so multi-fan households get distinct, meaningful device names instead of
     # every device showing as "FanSync".
-    try:
-        meta = client.device_metadata(device_id)
-        if isinstance(meta, dict):
-            props = meta.get("properties")
-            if isinstance(props, dict):
-                display = props.get("displayName")
-                if isinstance(display, str) and display.strip():
-                    name = display.strip()
-    except Exception:
-        # Best-effort; fall back to the generic name
-        pass
+    props = client.device_metadata(device_id).get("properties")
+    if isinstance(props, dict):
+        display = props.get("displayName")
+        if isinstance(display, str) and display.strip():
+            name = display.strip()
 
     return DeviceDetails(
         manufacturer=brand,
@@ -147,7 +133,7 @@ def device_details(client: Any, device_id: str) -> DeviceDetails:
     )
 
 
-def create_device_info(client: Any, device_id: str) -> DeviceInfo:
+def create_device_info(client: FanSyncClient, device_id: str) -> DeviceInfo:
     """Build DeviceInfo from the client's device profile for a device."""
     device_id = device_id or "unknown"
     details = device_details(client, device_id)
@@ -169,13 +155,9 @@ def create_device_info(client: Any, device_id: str) -> DeviceInfo:
     )
 
 
-def module_attrs(client: Any, device_id: str) -> dict[str, object] | None:
+def module_attrs(client: FanSyncClient, device_id: str) -> dict[str, object] | None:
     """Return selected module attributes (local_ip, mac_address) for a device."""
-    try:
-        prof = client.device_profile(device_id)
-    except Exception:
-        prof = {}
-    module = prof.get("module") if isinstance(prof, dict) else None
+    module = client.device_profile(device_id).get("module")
     attrs: dict[str, object] = {}
     if isinstance(module, dict):
         ip = module.get("local_ip")
@@ -192,7 +174,7 @@ def confirm_after_initial_delay(
     confirmed_by_push: bool,
     coordinator_data: dict[str, dict[str, object]] | None,
     device_id: str,
-    predicate: Callable[[dict], bool],
+    predicate: Callable[[dict[str, object]], bool],
     logger: logging.Logger,
 ) -> tuple[dict[str, object], bool, bool]:
     """Check for push confirmation after the initial delay.

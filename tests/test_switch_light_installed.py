@@ -144,8 +144,9 @@ async def test_cloud_flagged_fan_is_off_and_cannot_be_turned_on(hass: HomeAssist
     switch = _entity_id(hass, "switch", "dev1", "light_installed")
     assert hass.states.get(switch).state == "off"
 
-    with pytest.raises(HomeAssistantError):
+    with pytest.raises(HomeAssistantError) as raised:
         await _call(hass, "turn_on", switch, client)
+    assert raised.value.translation_key == "light_hidden_by_app"
     # turning off a cloud-flagged fan records nothing; the flag already hides it
     await _call(hass, "turn_off", switch, client)
     assert OPTION_LIGHTLESS_DEVICES not in entry.options

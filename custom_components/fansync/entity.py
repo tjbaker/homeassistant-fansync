@@ -28,11 +28,12 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
 
-import httpx
+import httpx2
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.entity import DeviceInfo, Entity
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -425,7 +426,7 @@ class FanSyncOptimisticEntity(CoordinatorEntity[FanSyncCoordinator]):
         self._confirmed_by_push = False  # Reset flag for new optimistic update
         try:
             await self.client.async_set(payload, device_id=self._device_id)
-        except (RuntimeError, TimeoutError, OSError, httpx.HTTPError) as exc:
+        except (RuntimeError, TimeoutError, OSError, httpx2.HTTPError) as exc:
             # The write was not acknowledged, so the requested state must not
             # stay on screen. A timeout used to be let through: nothing then
             # scheduled the guard expiry, and the requested value stayed in the

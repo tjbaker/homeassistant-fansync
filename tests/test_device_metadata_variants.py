@@ -42,6 +42,7 @@ class BaseClient(FakeFanSyncClient):
 
 class MetaSingleClient(BaseClient):
     def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["alpha"]
         self.device_id = "alpha"
         self.status = {"H00": 1, "H02": 10}
@@ -62,6 +63,7 @@ class MetaSingleClient(BaseClient):
 
 class MetaMissingClient(BaseClient):
     def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["alpha"]
         self.device_id = "alpha"
         self.status = {"H00": 1}
@@ -73,6 +75,7 @@ class MetaMissingClient(BaseClient):
 
 class MetaMultiClient(BaseClient):
     def __init__(self) -> None:
+        super().__init__()
         self.device_ids = ["alpha", "beta"]
         self.device_id = "alpha"
         self.status = {"H00": 1}

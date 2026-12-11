@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time  # noqa: F401  retained as a module-level patch seam for tests
 from typing import Any
 
 from homeassistant.components.light import (
@@ -32,7 +31,6 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .client import FanSyncClient
 from .const import (
-    CONFIRM_INITIAL_DELAY_SEC,  # noqa: F401  retained as a patch seam for tests
     KEY_LIGHT_BRIGHTNESS,
     KEY_LIGHT_COLOR_TEMP,
     KEY_LIGHT_POWER,

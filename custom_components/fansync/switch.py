@@ -32,12 +32,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import FanSyncClient
 from .const import (
+    DOMAIN,
     KEY_HOME_AWAY,
     OPTION_LIGHTLESS_DEVICES,
     entity_unique_id,
@@ -188,8 +189,7 @@ class FanSyncLightInstalledSwitch(SwitchEntity):
         """Treat this fan as having a light again; the reload restores its Light entity."""
         if self._cloud_lightless:
             raise HomeAssistantError(
-                "The Fanimation app marked this fan as having no light kit "
-                "(hideLightDimmer); change it there to restore the light."
+                translation_domain=DOMAIN, translation_key="light_hidden_by_app"
             )
         self._write_lightless(add=False)
 

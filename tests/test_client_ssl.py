@@ -18,7 +18,7 @@ when the integration is configured with verify_ssl=True.
 
 from collections.abc import Generator
 from typing import Any
-import httpx
+import httpx2
 from unittest.mock import MagicMock
 import json
 from unittest.mock import AsyncMock, patch

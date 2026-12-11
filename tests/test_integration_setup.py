@@ -17,7 +17,7 @@ from typing import Any
 from tests.fakes import FakeFanSyncClient
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
@@ -69,9 +69,9 @@ class ClientAuthError(FakeFanSyncClient):
         self.disconnected = False
 
     async def async_connect(self) -> None:
-        request = httpx.Request("POST", "https://fanimation.apps.exosite.io/api:1/session")
-        response = httpx.Response(401, request=request)
-        raise httpx.HTTPStatusError("Unauthorized", request=request, response=response)
+        request = httpx2.Request("POST", "https://fanimation.apps.exosite.io/api:1/session")
+        response = httpx2.Response(401, request=request)
+        raise httpx2.HTTPStatusError("Unauthorized", request=request, response=response)
 
     async def async_disconnect(self) -> None:
         self.disconnected = True

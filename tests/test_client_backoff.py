@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from typing import Any
 import pytest
-import httpx
+import httpx2
 import asyncio
 import json
 import logging

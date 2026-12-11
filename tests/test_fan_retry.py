@@ -75,7 +75,7 @@ async def test_retry_turn_off_updates_ui(
     async def fast_sleep(_: Any) -> Any:
         return None
 
-    monkeypatch.setattr("custom_components.fansync.fan.asyncio.sleep", fast_sleep)
+    monkeypatch.setattr("custom_components.fansync.entity.asyncio.sleep", fast_sleep)
     await setup_entry_with_client(hass, client)
 
     await hass.services.async_call(
@@ -97,7 +97,7 @@ async def test_retry_set_percentage_updates_ui(
     async def fast_sleep(_: Any) -> Any:
         return None
 
-    monkeypatch.setattr("custom_components.fansync.fan.asyncio.sleep", fast_sleep)
+    monkeypatch.setattr("custom_components.fansync.entity.asyncio.sleep", fast_sleep)
     await setup_entry_with_client(hass, client)
 
     await hass.services.async_call(
@@ -120,7 +120,7 @@ async def test_retry_set_direction_updates_ui(
     async def fast_sleep(_: Any) -> Any:
         return None
 
-    monkeypatch.setattr("custom_components.fansync.fan.asyncio.sleep", fast_sleep)
+    monkeypatch.setattr("custom_components.fansync.entity.asyncio.sleep", fast_sleep)
     await setup_entry_with_client(hass, client)
 
     await hass.services.async_call(

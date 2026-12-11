@@ -75,6 +75,9 @@
     }
   },
   "exceptions": {
+    "light_hidden_by_app": {
+      "message": "La aplicación de Fanimation marcó este ventilador como sin kit de luz. Cámbielo en la aplicación para recuperar la luz."
+    },
     "write_failed": {
       "message": "No se pudo enviar la orden a la nube de Fanimation ({error}). No se cambió nada."
     },

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from typing import Any
-import httpx
+import httpx2
 import json
 import logging
 import time
@@ -97,8 +97,8 @@ async def test_config_flow_connection_error_logged(
     with caplog.at_level(logging.DEBUG, logger="custom_components.fansync.config_flow"):
         with patch("custom_components.fansync.config_flow.FanSyncClient") as mock_client_cls:
             mock_client = AsyncMock()
-            # Use httpx.ConnectError to trigger specific cannot_connect error
-            mock_client.async_connect.side_effect = httpx.ConnectError("Connection refused")
+            # Use httpx2.ConnectError to trigger specific cannot_connect error
+            mock_client.async_connect.side_effect = httpx2.ConnectError("Connection refused")
             mock_client_cls.return_value = mock_client
 
             result = await hass.config_entries.flow.async_init(

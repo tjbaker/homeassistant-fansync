@@ -79,7 +79,7 @@ async def test_overlay_ignores_interim_update_then_confirms(hass: HomeAssistant)
     fake_monotonic = _FakeMonotonic()
 
     with patch(
-        "custom_components.fansync.fan.time.monotonic", side_effect=lambda: fake_monotonic()
+        "custom_components.fansync.entity.time.monotonic", side_effect=lambda: fake_monotonic()
     ):
         # Initiate change to 55
         await hass.services.async_call(

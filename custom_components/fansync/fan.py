@@ -12,9 +12,7 @@
 
 from __future__ import annotations
 
-import asyncio  # noqa: F401  retained as a module-level patch seam for tests
 import logging
-import time  # noqa: F401  retained as a module-level patch seam for tests
 from typing import Any
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
@@ -24,7 +22,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import FanSyncClient
 from .const import (
-    CONFIRM_INITIAL_DELAY_SEC,  # noqa: F401  retained as a patch seam for tests
     KEY_DIRECTION,
     KEY_POWER,
     KEY_PRESET,

@@ -14,7 +14,7 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 from homeassistant.config_entries import SOURCE_USER, ConfigFlowResult
 from homeassistant.core import HomeAssistant
@@ -27,10 +27,10 @@ TIMING = {"last_http_login_ms": 120.4, "last_ws_connect_ms": 80.0}
 TIMING_PLACEHOLDERS = {"http_ms": "120", "ws_handshake_ms": "80", "login_wait_ms": "N/A"}
 
 
-def _http_error(status: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "https://example.invalid")
-    return httpx.HTTPStatusError(
-        f"HTTP {status}", request=request, response=httpx.Response(status, request=request)
+def _http_error(status: int) -> httpx2.HTTPStatusError:
+    request = httpx2.Request("POST", "https://example.invalid")
+    return httpx2.HTTPStatusError(
+        f"HTTP {status}", request=request, response=httpx2.Response(status, request=request)
     )
 
 
@@ -38,8 +38,8 @@ FAILURES = [
     pytest.param(_http_error(401), "invalid_auth", id="401"),
     pytest.param(_http_error(403), "invalid_auth", id="403"),
     pytest.param(_http_error(503), "cannot_connect", id="503"),
-    pytest.param(httpx.ConnectError("refused"), "cannot_connect", id="connect-error"),
-    pytest.param(httpx.ReadTimeout("slow"), "cannot_connect", id="http-timeout"),
+    pytest.param(httpx2.ConnectError("refused"), "cannot_connect", id="connect-error"),
+    pytest.param(httpx2.ReadTimeout("slow"), "cannot_connect", id="http-timeout"),
     pytest.param(OSError("socket closed"), "cannot_connect", id="oserror"),
     pytest.param(TimeoutError("no login reply"), "ws_timeout", id="ws-timeout"),
     pytest.param(RuntimeError("boom"), "unknown", id="unexpected"),

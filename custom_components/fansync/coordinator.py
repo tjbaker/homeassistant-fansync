@@ -19,15 +19,15 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import httpx
+import httpx2
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .client import FanSyncClient
+from .client import FanSyncClient, is_auth_refusal
 from .const import (
     ASSUMED_STORE_SAVE_DELAY_SEC,
     ASSUMED_STORE_VERSION,
@@ -292,7 +292,22 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
         self._next_update_trigger = "manual"
         await super().async_request_refresh()
 
-    def _update_device_registry(self, device_ids: list[str]) -> None:
+    @callback
+    def async_handle_push(self, device_id: str, status: dict[str, Any]) -> None:
+        """Merge a status the cloud pushed for one device into the cached data.
+
+        A push may carry only the keys that changed, so it is merged into that
+        device's cached status: untouched registers (H04, say) must survive.
+        """
+        did = device_id or self.client.device_id or "unknown"
+        merged: dict[str, dict[str, object]] = dict(self.data or {})
+        merged[did] = {**merged.get(did, {}), **status}
+        self.record_observed_status(did, status, pushed=True)
+        self.async_set_updated_data(merged)
+        if self.logger.isEnabledFor(logging.DEBUG):
+            self.logger.debug("push merge d=%s keys=%s", did, list(status.keys()))
+
+    def update_device_registry(self, device_ids: list[str]) -> None:
         """Update device registry with latest profile data from client.
 
         This ensures device model, firmware, and MAC address are displayed
@@ -339,16 +354,6 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
             # Mark this device as updated
             self._registry_updated.add(device_id)
 
-    async def _get_timeout_seconds(self) -> int:
-        """Get dynamic timeout from client, with fallback to default."""
-        try:
-            val = self.client.ws_timeout_seconds()
-        except AttributeError:
-            return POLL_STATUS_TIMEOUT_SECS
-        if asyncio.iscoroutine(val):
-            val = await val
-        return int(val)
-
     def _log_push_idle_if_needed(self) -> None:
         """Log when polling occurs after a prolonged push idle period."""
         if not self.update_interval or not self.logger.isEnabledFor(logging.DEBUG):
@@ -380,51 +385,25 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
                     "poll sync start trigger=%s interval=%s ids=%s",
                     trigger,
                     self.update_interval,
-                    ids or [self.client.device_id],
+                    ids,
                 )
             self._last_update_trigger = trigger
             timeout_devices: list[str] = []
             mismatch_keys: dict[str, list[str]] = {}
             if not ids:
-                # Fallback to single current device with timeout guard
-                timeout_s = await self._get_timeout_seconds()
-                try:
-                    s = await asyncio.wait_for(self.client.async_get_status(), timeout_s)
-                    did = self.client.device_id or "unknown"
-                    statuses[did] = self.record_observed_status(did, s)
-                except TimeoutError:
-                    # Keep last known data instead of failing
-                    self.logger.warning(
-                        "Status fetch timed out after %d seconds; keeping last known state. "
-                        "Commands still work; updates resume when connectivity improves",
-                        timeout_s,
-                    )
-                    did = self.client.device_id or "unknown"
-                    timeout_devices.append(did)
-                    self._finalize_update(
-                        statuses=statuses,
-                        timeout_devices=timeout_devices,
-                        mismatch_keys=mismatch_keys,
-                        success=False,
-                        device_count=1,
-                    )
-                    return self.data or {}
-                # Debug: log mismatches vs current coordinator snapshot
-                mismatch_keys = self._compute_mismatch_keys(self.data or {}, statuses)
-                self._log_push_idle_if_needed()
-                if self.logger.isEnabledFor(logging.DEBUG):
-                    self.logger.debug("poll sync done devices=%d", len(statuses))
+                # The account lists no fans, so there is nothing to read. The
+                # client's device_ids already falls back to its single device.
                 self._commit_successful_update(
                     statuses=statuses,
                     timeout_devices=timeout_devices,
                     mismatch_keys=mismatch_keys,
-                    device_count=len(statuses),
+                    device_count=0,
                 )
                 return statuses
 
             # Run per-device status in parallel with timeouts; tolerate partial failures
             async def _get(did: str) -> tuple[str, dict[str, Any] | None]:
-                timeout_s = await self._get_timeout_seconds()
+                timeout_s = self.client.ws_timeout_seconds()
                 try:
                     return did, await asyncio.wait_for(self.client.async_get_status(did), timeout_s)
                 except TimeoutError:
@@ -439,7 +418,7 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
                     )
                     timeout_devices.append(did)
                     return did, None
-                except httpx.HTTPStatusError:
+                except httpx2.HTTPStatusError:
                     # Auth/HTTP failures (e.g. 401/403 during token refresh) must
                     # reach the outer handler so it can trigger the reauth flow.
                     raise
@@ -502,9 +481,9 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
                 device_count=len(ids),
             )
             return statuses
-        except httpx.HTTPStatusError as err:
+        except httpx2.HTTPStatusError as err:
             # Handle authentication failures by triggering reauth flow
-            if err.response.status_code in (401, 403):
+            if is_auth_refusal(err):
                 raise ConfigEntryAuthFailed(
                     "Authentication failed. Please re-enter your credentials in the "
                     "FanSync integration settings."
@@ -568,7 +547,7 @@ class FanSyncCoordinator(DataUpdateCoordinator[dict[str, dict[str, object]]]):
         device_count: int,
     ) -> None:
         """Shared success path: registry refresh, status/mismatch history, finalize."""
-        self._update_device_registry(list(statuses.keys()))
+        self.update_device_registry(list(statuses.keys()))
         self._append_status_history(statuses)
         self._finalize_update(
             statuses=statuses,
