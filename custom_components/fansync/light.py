@@ -33,10 +33,10 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from .client import FanSyncClient
 from .const import (
     CONFIRM_INITIAL_DELAY_SEC,  # noqa: F401  retained as a patch seam for tests
-    DOMAIN,
     KEY_LIGHT_BRIGHTNESS,
     KEY_LIGHT_COLOR_TEMP,
     KEY_LIGHT_POWER,
+    entity_unique_id,
     ha_brightness_to_pct,
     lightless_signal,
     pct_to_ha_brightness,
@@ -162,7 +162,7 @@ class FanSyncLight(FanSyncOptimisticEntity, LightEntity):
         color_temp_presets: tuple[int, ...] | None = None,
     ):
         super().__init__(coordinator, client, device_id)
-        self._attr_unique_id = f"{DOMAIN}_{self._device_id}_light"
+        self._attr_unique_id = entity_unique_id(self._device_id, "light")
         # Each device carries its own model-specific preset list; None or empty
         # means the light is brightness-only.
         self._color_temp_presets: tuple[int, ...] = ()

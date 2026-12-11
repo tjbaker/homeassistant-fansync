@@ -191,45 +191,74 @@ class FanSyncClient:
         if len(self._command_history) > self._command_history_max:
             self._command_history.pop(0)
 
-    def _record_last_get(
+    def _record_last(
         self,
-        *,
-        device_id: str,
-        request_id: int | None,
-        success: bool,
-        latency_ms: float,
-        error_type: str | None = None,
-    ) -> None:
-        entry: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "request_id": request_id,
-            "success": success,
-            "latency_ms": round(latency_ms, 2),
-        }
-        if error_type:
-            entry["error_type"] = error_type
-        self._last_get_by_device[device_id] = entry
-
-    def _record_last_set(
-        self,
-        *,
+        command: str,
         device_id: str,
         keys: list[str],
         request_id: int | None,
-        success: bool,
         latency_ms: float,
-        error_type: str | None = None,
+        error_type: str | None,
     ) -> None:
-        entry: dict[str, Any] = {
-            "timestamp": datetime.now(UTC).isoformat(),
-            "keys": keys,
-            "request_id": request_id,
-            "success": success,
-            "latency_ms": round(latency_ms, 2),
-        }
+        """Keep the latest get or set per device for the diagnostics download."""
+        entry: dict[str, Any] = {"timestamp": datetime.now(UTC).isoformat()}
+        if command == "set":
+            entry["keys"] = keys
+        entry["request_id"] = request_id
+        entry["success"] = error_type is None
+        entry["latency_ms"] = round(latency_ms, 2)
         if error_type:
             entry["error_type"] = error_type
-        self._last_set_by_device[device_id] = entry
+        last = self._last_set_by_device if command == "set" else self._last_get_by_device
+        last[device_id] = entry
+
+    def _record_outcome(
+        self,
+        command: str,
+        device_id: str,
+        keys: list[str],
+        request_id: int | None,
+        started: float,
+        error: Exception | None = None,
+    ) -> float:
+        """Record one finished get or set everywhere it is counted.
+
+        Returns the round-trip time in milliseconds, measured from `started`
+        on the monotonic clock.
+        """
+        latency_ms = (time.monotonic() - started) * 1000
+        if error is None:
+            self.metrics.record_command(success=True, latency_ms=latency_ms)
+        elif isinstance(error, TimeoutError):
+            self.metrics.record_timeout()
+        else:
+            self.metrics.record_command(success=False)
+        error_type = None if error is None else type(error).__name__
+        self._record_command_history(
+            command=command,
+            device_id=device_id,
+            keys=keys,
+            request_id=request_id,
+            success=error is None,
+            latency_ms=latency_ms,
+            error_type=error_type,
+        )
+        self._record_last(command, device_id, keys, request_id, latency_ms, error_type)
+        return latency_ms
+
+    @staticmethod
+    def _warn_if_slow(latency_ms: float, device_id: str) -> None:
+        if latency_ms <= SLOW_RESPONSE_WARNING_MS:
+            return
+        _LOGGER.warning(
+            "Slow response from FanSync cloud: %.1f seconds for device %s. "
+            "This indicates high latency in Fanimation's cloud service. "
+            "Commands still work but status updates may be delayed. "
+            "If timeouts persist, increase WebSocket timeout in Options, "
+            "though cloud delays may remain",
+            latency_ms / 1000,
+            device_id,
+        )
 
     def _extract_push_status(
         self, payload: dict[str, Any]
@@ -579,7 +608,6 @@ class FanSyncClient:
         """Background task to receive push updates from WebSocket."""
         timeout_errors = 0
         backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-        max_backoff_sec = WS_RECV_BACKOFF_MAX_SEC
 
         while self._running:
             ws = self._ws
@@ -697,23 +725,9 @@ class FanSyncClient:
                             timeout_errors,
                             backoff_sec,
                         )
-                    try:
-                        reconnected = await self._ensure_ws_connected()
+                    backoff_sec, connected = await self._check_connection(backoff_sec)
+                    if connected:
                         timeout_errors = 0
-                        backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-                        if reconnected:
-                            self._record_reconnect()
-                    except Exception as reconnect_err:
-                        self._report_auth_failure(reconnect_err)
-                        if _LOGGER.isEnabledFor(logging.DEBUG):
-                            _LOGGER.debug(
-                                "reconnect failed: %s, backoff=%.1fs err=%s",
-                                type(reconnect_err).__name__,
-                                backoff_sec,
-                                reconnect_err,
-                            )
-                        await asyncio.sleep(backoff_sec)
-                        backoff_sec = min(max_backoff_sec, backoff_sec * 2)
                 else:
                     # Brief sleep before retry
                     await asyncio.sleep(WS_RECV_SLEEP_SEC)
@@ -724,33 +738,47 @@ class FanSyncClient:
                 self.metrics.record_websocket_error()
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("recv error=%s err=%s", type(err).__name__, err)
-                # Connection closed, trigger reconnect
-                try:
-                    reconnected = await self._ensure_ws_connected()
+                # Connection closed, trigger reconnect. If the socket still reports
+                # open, nothing above waited: without a pause a receive that keeps
+                # failing would spin here without ever yielding and freeze the
+                # event loop.
+                backoff_sec, connected = await self._check_connection(
+                    backoff_sec, pause_if_open=True
+                )
+                if connected:
                     timeout_errors = 0
-                    backoff_sec = WS_RECV_BACKOFF_INITIAL_SEC
-                    if reconnected:
-                        self._record_reconnect()
-                    else:
-                        # The socket still reports open, so nothing above waited.
-                        # Without a pause a receive that keeps failing would spin
-                        # here without ever yielding and freeze the event loop.
-                        await asyncio.sleep(WS_RECV_SLEEP_SEC)
-                except Exception as reconnect_err:
-                    self._report_auth_failure(reconnect_err)
-                    if _LOGGER.isEnabledFor(logging.DEBUG):
-                        _LOGGER.debug(
-                            "reconnect failed after recv error: %s backoff=%.1fs err=%s",
-                            type(reconnect_err).__name__,
-                            backoff_sec,
-                            reconnect_err,
-                        )
-                    await asyncio.sleep(backoff_sec)
-                    backoff_sec = min(max_backoff_sec, backoff_sec * 2)
 
         # Loop exited (client disconnected)
         if _LOGGER.isEnabledFor(logging.DEBUG):
             _LOGGER.debug("_recv_loop exited (client disconnected)")
+
+    async def _check_connection(
+        self, backoff_sec: float, *, pause_if_open: bool = False
+    ) -> tuple[float, bool]:
+        """Reconnect if the socket has closed, for the receive loop.
+
+        Returns the back-off to use next and whether the connection is good.
+        A failed reconnect has already waited out the current back-off.
+        """
+        try:
+            reconnected = await self._ensure_ws_connected()
+        except Exception as reconnect_err:
+            # Whatever went wrong, the loop's answer is the same: wait and retry.
+            self._report_auth_failure(reconnect_err)
+            if _LOGGER.isEnabledFor(logging.DEBUG):
+                _LOGGER.debug(
+                    "reconnect failed: %s backoff=%.1fs err=%s",
+                    type(reconnect_err).__name__,
+                    backoff_sec,
+                    reconnect_err,
+                )
+            await asyncio.sleep(backoff_sec)
+            return min(WS_RECV_BACKOFF_MAX_SEC, backoff_sec * 2), False
+        if reconnected:
+            self._record_reconnect()
+        elif pause_if_open:
+            await asyncio.sleep(WS_RECV_SLEEP_SEC)
+        return WS_RECV_BACKOFF_INITIAL_SEC, True
 
     def _report_auth_failure(self, err: Exception) -> None:
         """Tell the integration when a background reconnect was refused its login.
@@ -982,22 +1010,7 @@ class FanSyncClient:
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug("profile cache failed for %s: %s", did, exc)
 
-            latency_ms = (time.monotonic() - t0) * 1000
-            self.metrics.record_command(success=True, latency_ms=latency_ms)
-            self._record_command_history(
-                command="get",
-                device_id=did,
-                keys=[],
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
-            self._record_last_get(
-                device_id=did,
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
+            latency_ms = self._record_outcome("get", did, [], request_id, t0)
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug(
                     "get rtt ms=%.0f device=%s id=%d",
@@ -1005,18 +1018,7 @@ class FanSyncClient:
                     did,
                     request_id,
                 )
-
-            # Warn about slow responses
-            if latency_ms > SLOW_RESPONSE_WARNING_MS:
-                _LOGGER.warning(
-                    "Slow response from FanSync cloud: %.1f seconds for device %s. "
-                    "This indicates high latency in Fanimation's cloud service. "
-                    "Commands still work but status updates may be delayed. "
-                    "If timeouts persist, increase WebSocket timeout in Options, "
-                    "though cloud delays may remain",
-                    latency_ms / 1000,
-                    did,
-                )
+            self._warn_if_slow(latency_ms, did)
 
             # Validate the response shape instead of indexing blindly: a malformed
             # or offline-device reply (no data.status dict) would otherwise raise
@@ -1032,42 +1034,10 @@ class FanSyncClient:
             return status
 
         except TimeoutError as exc:
-            self.metrics.record_timeout()
-            self._record_command_history(
-                command="get",
-                device_id=did,
-                keys=[],
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type="TimeoutError",
-            )
-            self._record_last_get(
-                device_id=did,
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type="TimeoutError",
-            )
+            self._record_outcome("get", did, [], request_id, t0, exc)
             raise TimeoutError(f"WebSocket recv timed out: {exc}") from exc
         except Exception as exc:
-            self.metrics.record_command(success=False)
-            self._record_command_history(
-                command="get",
-                device_id=did,
-                keys=[],
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type=type(exc).__name__,
-            )
-            self._record_last_get(
-                device_id=did,
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t0) * 1000,
-                error_type=type(exc).__name__,
-            )
+            self._record_outcome("get", did, [], request_id, t0, exc)
             raise
 
     def _record_device_ack(self, request_id: object, status: object) -> None:
@@ -1092,6 +1062,7 @@ class FanSyncClient:
             raise RuntimeError("No device ID available")
 
         request_id: int | None = None
+        keys = sorted(data)
         try:
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug("set start d=%s keys=%s", did, list(data.keys()))
@@ -1099,24 +1070,7 @@ class FanSyncClient:
             payload, request_id = await self._send_request("set", did, data)
             self._last_set_request[did] = request_id
 
-            latency_ms = (time.monotonic() - t_total) * 1000
-            self.metrics.record_command(success=True, latency_ms=latency_ms)
-            self._record_command_history(
-                command="set",
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
-            self._record_last_set(
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=True,
-                latency_ms=latency_ms,
-            )
-
+            latency_ms = self._record_outcome("set", did, keys, request_id, t_total)
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug(
                     "set total rtt ms=%.0f device=%s id=%d",
@@ -1124,18 +1078,7 @@ class FanSyncClient:
                     did,
                     request_id,
                 )
-
-            # Warn about slow responses
-            if latency_ms > SLOW_RESPONSE_WARNING_MS:
-                _LOGGER.warning(
-                    "Slow response from FanSync cloud: %.1f seconds for device %s. "
-                    "This indicates high latency in Fanimation's cloud service. "
-                    "Commands still work but status updates may be delayed. "
-                    "If timeouts persist, increase WebSocket timeout in Options, "
-                    "though cloud delays may remain",
-                    latency_ms / 1000,
-                    did,
-                )
+            self._warn_if_slow(latency_ms, did)
 
             # Check if the acknowledgment contains updated status and trigger callback
             ack_data = payload.get("data")
@@ -1148,28 +1091,7 @@ class FanSyncClient:
                     self.hass.loop.call_soon(self._status_callback, did, ack_data["status"])
 
         except Exception as exc:
-            if isinstance(exc, TimeoutError):
-                self.metrics.record_timeout()
-            else:
-                self.metrics.record_command(success=False)
-            self._record_command_history(
-                command="set",
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=False,
-                latency_ms=(time.monotonic() - t_total) * 1000,
-                error_type=type(exc).__name__,
-            )
-            latency_ms = (time.monotonic() - t_total) * 1000
-            self._record_last_set(
-                device_id=did,
-                keys=sorted(list(data.keys())),
-                request_id=request_id,
-                success=False,
-                latency_ms=latency_ms,
-                error_type=type(exc).__name__,
-            )
+            self._record_outcome("set", did, keys, request_id, t_total, exc)
             raise
 
     def apply_timeouts(

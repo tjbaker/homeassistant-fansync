@@ -42,6 +42,7 @@ from .const import (
     DOMAIN,
     OPTION_FALLBACK_POLL_SECS,
     PLATFORMS,
+    entity_unique_id,
     lightless_signal,
     resolve_lightless_devices,
 )
@@ -86,7 +87,9 @@ def _remove_lightless_light_entities(hass: HomeAssistant, lightless: set[str]) -
         return
     ent_reg = er.async_get(hass)
     for device_id in lightless:
-        entity_id = ent_reg.async_get_entity_id("light", DOMAIN, f"{DOMAIN}_{device_id}_light")
+        entity_id = ent_reg.async_get_entity_id(
+            "light", DOMAIN, entity_unique_id(device_id, "light")
+        )
         if entity_id:
             ent_reg.async_remove(entity_id)
             if _LOGGER.isEnabledFor(logging.DEBUG):
