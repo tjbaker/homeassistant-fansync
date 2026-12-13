@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [0.12.1](https://github.com/tjbaker/homeassistant-fansync/compare/0.12.0...0.12.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* apply the color when a light is turned on with one ([#328](https://github.com/tjbaker/homeassistant-fansync/issues/328)) ([12c00c5](https://github.com/tjbaker/homeassistant-fansync/commit/12c00c564606797ef6434aa60499606094e01f80))
+
 ## [0.12.0](https://github.com/tjbaker/homeassistant-fansync/compare/0.11.1...0.12.0) (2026-12-11)
 
 
